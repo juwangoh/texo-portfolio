@@ -1,6 +1,8 @@
 /* TEXO portfolio — 원단 롤 스크롤 (바닐라, 의존성 없음)
    - 데스크톱 + 모션 허용: html.is-roll, 세로 스크롤 진행도 → track translateX
    - 비트마다 진입 20% / 정지 60% / 퇴장 20%
+   - v2 패널 폭 3종(0.7/1.0/1.3): 1.3 패널은 정지 구간 동안 남는 폭(0.3)만큼 선형으로 계속 흐름,
+     0.7 패널은 왼쪽 기준선에 맞춰 정지(오른쪽에 다음 패널 면이 보임)
    - 갱신은 rAF 한 번, transform·opacity만 씀 */
 (function () {
   'use strict';
@@ -19,12 +21,13 @@
   var hudLot = document.getElementById('hud-lot');
   var hudN = document.getElementById('hud-n');
   var svProg = document.getElementById('sv-prog');
+  var procItems = Array.prototype.slice.call(document.querySelectorAll('#hud-proc li'));
   var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
 
   var N = panels.length;
   var mode = '';
-  var M = { vw: 0, vh: 0, rollTop: 0, S: 1, X: [], finTop: 0, finS: 1, docMax: 1, chapterBeat: [] };
-  var state = { active: -1, stamped: -1, lot: null, l: '', r: '', ticking: false };
+  var M = { vw: 0, vh: 0, rollTop: 0, S: 1, A: [], B: [], narrow: [], finTop: 0, finS: 1, docMax: 1, chapterBeat: [] };
+  var state = { active: -1, stamped: -1, lot: null, l: '', r: '', peek: -1, ticking: false };
 
   // 인쇄용: 모든 이미지 즉시 로드
   if (isPrint) {
@@ -99,9 +102,14 @@
     M.S = Math.max(1, roll.offsetHeight - M.vh);
     var trackW = track.scrollWidth;
     var maxX = Math.max(0, trackW - M.vw);
-    M.X = panels.map(function (p) {
-      var x = p.offsetLeft - (M.vw - p.offsetWidth) / 2;
-      return clamp(x, 0, maxX);
+    // 정지 구간 시작 A, 끝 B (넓은 패널만 A < B)
+    M.A = []; M.B = []; M.narrow = [];
+    panels.forEach(function (p) {
+      var w = p.offsetWidth, x0 = p.offsetLeft;
+      var extra = Math.max(0, w - M.vw);
+      M.A.push(clamp(x0, 0, maxX));
+      M.B.push(clamp(x0 + extra, 0, maxX));
+      M.narrow.push(w < M.vw - 1);
     });
     M.finTop = pageTop(finaleEl);
     M.finS = Math.max(1, finaleEl.offsetHeight - M.vh);
@@ -116,19 +124,28 @@
     });
   }
 
-  /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지, (.8,1] 퇴장 */
+  /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지(넓은 패널은 A→B 선형 이동), (.8,1] 퇴장 */
   function trackX(u) {
     var i = Math.floor(u), f = u - i;
-    if (i >= N) return { x: M.X[N - 1], beat: N - 1, s: 0 };
+    if (i >= N) return { x: M.B[N - 1], beat: N - 1, s: 0 };
     if (i > 0 && f < 0.2) {
       var s1 = 0.5 + f / 0.4;
-      return { x: lerp(M.X[i - 1], M.X[i], ease(s1)), beat: i, s: s1 };
+      return { x: lerp(M.B[i - 1], M.A[i], ease(s1)), beat: i, s: s1 };
     }
     if (i < N - 1 && f > 0.8) {
       var s2 = (f - 0.8) / 0.4;
-      return { x: lerp(M.X[i], M.X[i + 1], ease(s2)), beat: i, s: s2, next: i + 1 };
+      return { x: lerp(M.B[i], M.A[i + 1], ease(s2)), beat: i, s: s2, next: i + 1 };
     }
-    return { x: M.X[i], beat: i, s: 0 };
+    var lo = i > 0 ? 0.2 : 0, hi = i < N - 1 ? 0.8 : 1;
+    return { x: lerp(M.A[i], M.B[i], clamp((f - lo) / (hi - lo), 0, 1)), beat: i, s: 0 };
+  }
+
+  /* 좁은 패널 정지 중: 오른쪽에 걸친 다음 패널은 면 색만 보이게 */
+  function setPeek(k) {
+    if (k === state.peek) return;
+    if (state.peek >= 0 && panels[state.peek]) panels[state.peek].classList.remove('is-peek');
+    if (k >= 0 && panels[k]) panels[k].classList.add('is-peek');
+    state.peek = k;
   }
 
   function reveal(i) {
@@ -146,6 +163,12 @@
   }
   function setLot(t) {
     if (t !== state.lot) { hudLot.textContent = t; state.lot = t; }
+  }
+  // 7단계 과정 HUD: 현재 단계 표시 (portfolio-rules A4)
+  function setStep(st) {
+    if (st === state.step) return;
+    state.step = st;
+    procItems.forEach(function (li) { li.classList.toggle('is-cur', li.getAttribute('data-step') === st); });
   }
   function lotFor(i) {
     for (var k = i; k >= 0; k--) { var t = panels[k].getAttribute('data-lot'); if (t) return t; }
@@ -171,6 +194,7 @@
 
     var u = clamp((y - M.rollTop) / M.S, 0, 1) * N;
     var t = trackX(u);
+    setPeek(t.s === 0 && t.next === undefined && M.narrow[t.beat] && t.beat < N - 1 ? t.beat + 1 : -1);
     track.style.transform = 'translate3d(' + (-t.x).toFixed(2) + 'px,0,0)';
 
     // 현재 비트: 전환 중이면 절반 넘은 쪽
@@ -195,12 +219,14 @@
     var fold = Finale.render(f);
     if (y >= M.finTop - M.vh * 0.5) {
       lot = finaleEl.getAttribute('data-lot');
-      if (y >= M.finTop) { tl = fold > 0.6 ? 'ecru' : 'indigo'; tr = tl; }
+      if (y >= M.finTop) { tl = fold > 0.6 ? 'paper' : 'indigo'; tr = tl; }
     }
     var endTop = pageTop(endingEl);
     var atEnd = y + M.vh * 0.5 >= endTop;
     if (atEnd) { lot = ''; tl = 'indigo'; tr = 'indigo'; }
     hud.classList.toggle('is-end', atEnd);
+    hud.classList.toggle('is-intro', cur === 0 && !atEnd && y < M.rollTop + M.S);  // 인트로는 자체 과정 목록이 있어 HUD 과정은 숨김
+    setStep(y >= M.finTop - M.vh * 0.5 ? finaleEl.getAttribute('data-step') : (p.getAttribute('data-step') || ''));
     setLot(cur === 0 && y < M.rollTop + M.S ? '' : lot);
     setTone(tl, tr);
 
@@ -224,7 +250,7 @@
       mode = next;
       root.classList.toggle('is-roll', mode === 'roll');
       track.style.transform = '';
-      if (mode !== 'roll') { Finale.reset(); svProg.style.transform = ''; }
+      if (mode !== 'roll') { Finale.reset(); svProg.style.transform = ''; setPeek(-1); }
       setupObserver();
     }
     measure();

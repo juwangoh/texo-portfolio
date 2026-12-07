@@ -12,7 +12,8 @@ CSS = (ROOT / "assets/css/style.css").read_text(encoding="utf-8")
 JS = (ROOT / "assets/js/main.js").read_text(encoding="utf-8")
 CONTENT = json.loads((ROOT / "content.json").read_text(encoding="utf-8"))
 
-PALETTE = {"#1F2F4A", "#2E4A7A", "#5F7FA8", "#A9BCD4", "#EDE4D3", "#B5795A", "#3D5AFE"}
+PALETTE = {"#1F2F4A", "#2E4A7A", "#5F7FA8", "#A9BCD4", "#EDE4D3", "#B5795A", "#3D5AFE",
+           "#FAF8F4", "#F2EEE7"}  # v2 2톤 화이트: RAW WHITE · ECRU TINT
 fails, notes = [], []
 
 
@@ -65,6 +66,16 @@ ok(not dq, f"큰따옴표 0개 (찾음 {len(dq)})")
 css_content = re.findall(r"content:\s*([\"'])(.+?)\1", CSS)
 ok(not css_content, f"CSS content로 넣은 글자 0개 (찾음 {len(css_content)})")
 
+# 1-2. 헤드라인 물음표 0개 (v2 주장형 헤드라인, rules C4)
+heads = [CONTENT["intro"]["question"]] + [c["question"] for c in CONTENT["chapters"] if not c.get("bridge")]
+html_heads = [re.sub(r"<[^>]+>", "", h) for h in re.findall(r"<h[12][^>]*>(.*?)</h[12]>", HTML, re.S)]
+qm = [h for h in heads + html_heads if re.search(r"[?？]", h)]
+ok(not qm, f"헤드라인 물음표 0개 (content {len(heads)}개 + HTML h1/h2 {len(html_heads)}개, 찾음 {qm[:3]})")
+
+# 1-3. 글자 크기 12px 미만 0개 (rules C2)
+small = [m for m in re.findall(r"font-size:\s*(\d+(?:\.\d+)?)px", CSS) if float(m) < 12]
+ok(not small, f"CSS 글자 크기 12px 미만 0개 (찾음 {small})")
+
 # 2. serif
 serif_hits = []
 for name, src in (("css", CSS), ("html", HTML), ("js", JS)):
@@ -92,8 +103,15 @@ def strings(o, path=""):
     elif isinstance(o, str):
         yield path, o
 
+# v3 지시서(docs/PLAN-v3.md) 필드: v2 단계에서는 아직 렌더하지 않음. v3 구현 때 이 목록을 비우고 렌더 검사를 켠다
+V3_PENDING = ("lens", "md_system")
+pending = [path for path, _ in strings(CONTENT) if any(f".{k}" in path for k in V3_PENDING)]
+if pending:
+    notes.append(f"NOTE  v3 대기 필드 {len(pending)}개는 문구 검사에서 뺌 ({', '.join(V3_PENDING)}) — PLAN-v3에서 렌더")
 need = []
 for path, s in strings(CONTENT):
+    if path in pending:
+        continue
     plain = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
     plain = re.sub(r"\s+", " ", plain)
     if path.endswith(".alt"):

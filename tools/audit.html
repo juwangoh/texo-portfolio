@@ -12,7 +12,9 @@
 /* 레이아웃 점검용 (배포 무관). 사용:
    chrome --headless --window-size=W,H --dump-dom  "http://localhost:PORT/tools/audit.html?w=W&h=H&beat=3"
    chrome --headless --window-size=W,H --screenshot "...same url..."
-   beat: 0..N-1 (롤 비트), fin0.5 (피날레 진행도), end, top, or y=PX */
+   beat: 0..N-1 (롤 비트), fin0.5 (피날레 진행도), end, top, or y=PX
+   v2: .overlap-ok 안의 요소(타일 걸침·사진 블리드)는 의도된 겹침이라 위·아래 안전 여백과 글-비주얼 겹침 검사에서 뺀다.
+       롤 모드에서 beat를 주면 그 패널의 글·비주얼이 화면 밖으로 나갔는지(offscreen)도 본다. */
 var q = new URLSearchParams(location.search);
 var W = +q.get('w') || 1440, H = +q.get('h') || 900;
 var f = document.getElementById('f');
@@ -37,7 +39,8 @@ function go() {
     y = pageTop(panels[+b]);
   }
   win.scrollTo(0, y);
-  setTimeout(function () { audit(win, doc); }, 2600);
+  win.dispatchEvent(new Event('load'));  // 헤드리스 --dump-dom에서는 rAF가 안 돌아 load 핸들러로 measure()+update() 직접 실행
+  setTimeout(function () { win.dispatchEvent(new Event('load')); audit(win, doc); }, 2600);
 }
 
 function audit(win, doc) {
@@ -50,15 +53,20 @@ function audit(win, doc) {
     var name = p.id || p.className.split(' ').slice(0, 2).join('.');
     var bottomLimit = pr.bottom - (isRoll ? 50 : 0);
     var els = p.querySelectorAll('p, h1, h2, li, b, span.nw, figcaption, text, img, .bars-list, .pmap-plot, .rgrid-cells, .ratio-bar');
+    var cur = isRoll && /^\d+$/.test(q.get('beat') || '') && pi === +q.get('beat');
     [].forEach.call(els, function (el) {
       var r = el.getBoundingClientRect();
       if (!r.width && !r.height) return;
+      var ok = el.closest && el.closest('.overlap-ok');
       var tag = el.tagName.toLowerCase() + (el.className && el.className.baseVal === undefined && el.className ? '.' + String(el.className).split(' ')[0] : '');
       var txt = (el.textContent || el.getAttribute('src') || '').trim().slice(0, 24);
       if (r.right > pr.right + 0.5) probs.push([name, 'overflow-right', tag, txt, Math.round(r.right - pr.right)]);
       if (r.left < pr.left - 0.5) probs.push([name, 'overflow-left', tag, txt, Math.round(pr.left - r.left)]);
-      if (r.bottom > bottomLimit + 0.5 && p.classList.contains('panel')) probs.push([name, 'below-safe', tag, txt, Math.round(r.bottom - bottomLimit)]);
-      if (r.top < pr.top + (isRoll && p.classList.contains('ch') ? 52 : 0) - 0.5) probs.push([name, 'above-safe', tag, txt, Math.round(pr.top - r.top)]);
+      var bl = ok ? pr.bottom - (isRoll ? 16 : 0) : bottomLimit;
+      if (r.bottom > bl + 0.5 && p.classList.contains('panel')) probs.push([name, 'below-safe', tag, txt, Math.round(r.bottom - bl)]);
+      var safeTop = isRoll && p.classList.contains('ch') ? (ok ? 16 : 52) : 0;
+      if (r.top < pr.top + safeTop - 0.5) probs.push([name, 'above-safe', tag, txt, Math.round(pr.top - r.top)]);
+      if (cur && (r.left < -0.5 || r.right > vw + 0.5)) probs.push([name, 'offscreen', tag, txt, Math.round(r.left), Math.round(r.right)]);
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') probs.push([name, 'clipped', tag, txt]);
     });
     // 텍스트 열과 비주얼 겹침

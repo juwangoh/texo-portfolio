@@ -159,7 +159,7 @@ def won(n):
     return f"{n:,}"
 
 
-def vis_price_map(v, coat_label):
+def vis_price_map(v, coat_label, note=""):
     MAX = 1_300_000
     rows = []
     shapes = {"a": "pd-a", "b": "pd-b", "c": "pd-c"}
@@ -196,7 +196,9 @@ def vis_price_map(v, coat_label):
         f'<ul class="plegend mono" aria-hidden="true">{legend}</ul>'
         f'<ol class="prows" aria-hidden="true">{"".join(rows)}</ol>'
         f'<p class="pscale mono" aria-hidden="true">{scale}</p>'
-        f'<p class="pformula mono">{esc(v["formula"])}</p></div>'
+        f'<p class="pformula mono">{esc(v["formula"])}</p>'
+        + (f'<p class="pnote mono">{esc(note)}</p>' if note else "")
+        + "</div>"
     )
 
 
@@ -224,6 +226,29 @@ def vis_photo(v, n, title, lazy=True, link=False):
     return f'<figure class="photo">{img}{ratio}{cap}</figure>'
 
 
+# ---------------------------------------------------------------- v2 안티그리드 배정 (docs/PLAN-v2.md 3절)
+# 패널 폭(× 화면 폭): 인트로·글랜스 1.0, 브리지 0.7, 챕터는 아래 표
+WIDTH = {1: 1.3, 2: 1.0, 3: 0.7, 4: 1.3, 5: 1.3, 6: 1.0, 7: 1.3, 8: 1.0, 9: 1.0}
+# 비주얼 타일 면: 숫자 챕터 중 1·7만 인디고, Ch5는 RAW ECRU(원단 이면), 나머지는 ECRU TINT
+TONE = {1: "indigo", 7: "indigo", 5: "ecru"}
+# 타일 시작 높이 계단: 12 / 20 / 8 vh 순환
+TT = [12, 20, 8]
+# 사진 블리드: 타일 위 또는 아래를 뚫고 나감, 사진 챕터마다 번갈아
+BLEED = {4: "bottom", 5: "top", 6: "bottom", 9: "top"}
+
+
+def qhtml(q):
+    """헤드라인은 쉼표 뒤(의미 단위)에서만 줄바꿈 (rules C3). 쉼표 단위를 inline-block으로 묶음, 글자는 그대로"""
+    parts = q.split(", ")
+    if len(parts) == 1:
+        return esc(q)
+    return " ".join(f'<span class="qseg">{esc(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
+
+
+def wattr(k):
+    return f"{k:.1f}"
+
+
 # ---------------------------------------------------------------- panels
 def chapter(c, coat_label):
     n = c["n"]
@@ -243,11 +268,20 @@ def chapter(c, coat_label):
     elif t == "range-grid":
         vis = vis_range_grid(v)
     elif t == "price-map":
-        vis = vis_price_map(v, coat_label)
+        vis = vis_price_map(v, coat_label, c.get("note", ""))
     else:
         vis = vis_photo(v, n, c["title"], link=(n == 9))
-    tone_l = "ecru"
-    tone_r = "indigo" if split else "ecru"
+    w = WIDTH.get(n, 1.0)
+    tone = TONE.get(n, "tile")
+    if w < 1:
+        layout_x = " ch--narrow"
+    else:
+        layout_x = ""
+    # HUD 오른쪽 글자색 기준: 정지 때 화면 오른쪽 끝에 오는 면
+    tone_r = "paper" if (layout == "wide" or w < 1) else tone  # 화면 오른쪽 가운데(과정 HUD 자리)의 면
+    tt = TT[(n - 1) % 3]
+    bleed = BLEED.get(n, "")
+    bleed_cls = f" bleed-{bleed}" if bleed else ""
     size = "fig--big" if big else "fig--small"
     # wide(Ch5): 영문 헤드라인 수치는 Syncopate, 수치·답·강의/출처를 한 열(.txt)로 묶음
     txt = (
@@ -259,18 +293,18 @@ def chapter(c, coat_label):
     if layout == "wide":
         txt = f'<div class="txt">\n  {txt}\n  </div>'
     return f"""
-<article class="panel ch ch--{layout} {size}" id="ch-{n}" data-beat data-chapter="{n}" data-lot="{esc(c['lot'])}" data-l="{tone_l}" data-r="{tone_r}" aria-labelledby="q-{n}">
+<article class="panel ch ch--{layout}{layout_x} {size}{bleed_cls}" id="ch-{n}" data-beat data-chapter="{n}" data-w="{wattr(w)}" data-tone="{tone}" data-step="{esc(c['step'])}" style="--tt:{tt}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="{tone_r}" aria-labelledby="q-{n}">
   <p class="lot mono">{esc(c['lot'])}</p>
   <p class="kick"><span class="mono">{n:02d}</span> {esc(c['step'])} <span class="kick-sep">/</span> {esc(c['title'])}</p>
-  <h2 class="q" id="q-{n}">{esc(c['question'])}</h2>
+  <h2 class="q" id="q-{n}">{qhtml(c['question'])}</h2>
   {txt}
-  <div class="vis vis--{t.replace('+', '-')}">{vis}</div>
+  <div class="vis vis--{t.replace('+', '-')} overlap-ok">{vis}</div>
 </article>"""
 
 
-def bridge(b):
+def bridge(b, step):
     return f"""
-<aside class="panel bridge" data-beat data-lot="" data-l="ecru" data-r="ecru" aria-label="연결">
+<aside class="panel bridge" data-beat data-w="0.7" data-step="{esc(step)}" data-lot="" data-l="ecru" data-r="paper" aria-label="연결">
   <p class="bridge-t">{rich(b['text'])}</p>
 </aside>"""
 
@@ -283,7 +317,7 @@ def intro(i, m):
             f'<li><a href="#ch-{target.get(s, 1)}"><span class="mono">{k:02d}</span>{esc(s)}</a></li>'
         )
     return f"""
-<header class="panel intro" id="top" data-beat data-lot="" data-l="indigo" data-r="indigo">
+<header class="panel intro" id="top" data-beat data-w="1.0" data-lot="" data-l="indigo" data-r="indigo">
   <p class="intro-by mono"><span class="nw">{esc(m['author'])}</span> · <span class="nw">{esc(m['course'])}</span> · <span class="nw">{esc(m['term'])}</span></p>
   <h1 class="intro-q">{esc(i['question'])}</h1>
   <div class="intro-mark">
@@ -298,11 +332,28 @@ def intro(i, m):
 </header>"""
 
 
+def glance(g):
+    kpis = []
+    for k in g["kpis"]:
+        val = re.sub(r"(?<=\d)([.,])(?=\d)", r'<span class="fp">\1</span>', esc(k["value"]))
+        kpis.append(
+            f'<li class="kpi"><p class="kpi-v mono">{val}</p>'
+            f'<p class="kpi-l mono">{esc(k["label"])}</p></li>'
+        )
+    return f"""
+<section class="panel glance" id="glance" data-beat data-w="1.0" data-lot="" data-l="paper" data-r="paper" aria-labelledby="gl-role">
+  <p class="gl-label mono">{esc(g['label'])}</p>
+  <h2 class="gl-role" id="gl-role">{esc(g['role'])}</h2>
+  <p class="gl-scope">{esc(g['scope'])}</p>
+  <ul class="gl-kpis">{''.join(kpis)}</ul>
+</section>"""
+
+
 def finale(f):
     fw, fh = img_size(f["front"]["src"])
     bw, bh = img_size(f["back"]["src"])
     return f"""
-<section class="finale" id="finale" data-lot="LOT S-001" aria-label="대표상품 데님 초어 코트">
+<section class="finale" id="finale" data-lot="LOT S-001" data-step="생산" aria-label="대표상품 데님 초어 코트">
   <div class="fin-stage">
     <div class="fin-fold" aria-hidden="true"><span></span><span></span></div>
     <div class="fin-coat">
@@ -348,9 +399,14 @@ def build():
     chs = C["chapters"]
     coat_label = "데님 초어 코트"  # content.json ch9 figure.sub 앞부분
     assert coat_label in chs[-1]["figure"]["sub"]
-    panels = [intro(C["intro"], m)]
+    panels = [intro(C["intro"], m), glance(C["glance"])]
+    prev_step = ""
     for c in chs:
-        panels.append(bridge(c) if c.get("bridge") else chapter(c, coat_label))
+        if c.get("bridge"):
+            panels.append(bridge(c, prev_step))  # 브리지는 앞 챕터 단계에 머묾
+        else:
+            panels.append(chapter(c, coat_label))
+            prev_step = c["step"]
     beats = len(panels)
     marks = "".join(f'<span class="sv-x" data-x="{c["n"]}">{X_SVG}</span>' for c in chs if not c.get("bridge"))
     desc = C["intro"]["line"]
@@ -381,6 +437,7 @@ def build():
 <div class="hud" id="hud" data-l="indigo" data-r="indigo" aria-hidden="true">
   <p class="hud-lot mono" id="hud-lot"></p>
   <p class="hud-slogan">{esc(m['slogan'])}</p>
+  <ol class="hud-proc mono" id="hud-proc">{''.join(f'<li data-step="{esc(st)}">{esc(st)}</li>' for st in C['intro']['process'])}</ol>
   <p class="hud-count mono">{X_SVG}<span id="hud-n">00</span> / {len(chs) - 1:02d}</p>
 </div>
 <div class="selvedge" id="selvedge" aria-hidden="true">
