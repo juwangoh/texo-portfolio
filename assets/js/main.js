@@ -1,0 +1,310 @@
+/* TEXO portfolio — 원단 롤 스크롤 (바닐라, 의존성 없음)
+   - 데스크톱 + 모션 허용: html.is-roll, 세로 스크롤 진행도 → track translateX
+   - 비트마다 진입 20% / 정지 60% / 퇴장 20%
+   - 갱신은 rAF 한 번, transform·opacity만 씀 */
+(function () {
+  'use strict';
+
+  var root = document.documentElement;
+  var mqWide = window.matchMedia('(min-width: 769px)');
+  var mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var isPrint = /[?&]print\b/.test(location.search);
+
+  var roll = document.getElementById('roll');
+  var track = document.getElementById('track');
+  var panels = Array.prototype.slice.call(track.querySelectorAll('[data-beat]'));
+  var finaleEl = document.getElementById('finale');
+  var endingEl = document.getElementById('ending');
+  var hud = document.getElementById('hud');
+  var hudLot = document.getElementById('hud-lot');
+  var hudN = document.getElementById('hud-n');
+  var svProg = document.getElementById('sv-prog');
+  var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
+
+  var N = panels.length;
+  var mode = '';
+  var M = { vw: 0, vh: 0, rollTop: 0, S: 1, X: [], finTop: 0, finS: 1, docMax: 1, chapterBeat: [] };
+  var state = { active: -1, stamped: -1, lot: null, l: '', r: '', ticking: false };
+
+  // 인쇄용: 모든 이미지 즉시 로드
+  if (isPrint) {
+    document.querySelectorAll('img').forEach(function (img) {
+      img.loading = 'eager';
+      img.src = img.getAttribute('src').replace('assets/img/', 'assets/img/print/').replace(/\.webp$/, '.jpg');
+    });
+  }
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function ease(t) { return t * t * (3 - 2 * t); }               // smoothstep
+  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function pageTop(el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; }
+
+  /* ---------------------------------------------------------- Finale 모듈 */
+  var Finale = {
+    mode: 'crossfade', // 'crossfade' | 'sequence'
+    el: finaleEl,
+    fold: finaleEl.querySelectorAll('.fin-fold span'),
+    front: finaleEl.querySelector('.fin-front'),
+    back: finaleEl.querySelector('.fin-back'),
+    cap: finaleEl.querySelector('.fin-cap'),
+    loaded: false,
+    // sequence 모드용 인터페이스 (A안: canvas 프레임). 프레임이 준비되면 구현.
+    sequence: {
+      frames: [],      // ['assets/seq/frame_000.webp', ...]
+      canvas: null,
+      load: function () {},
+      draw: function (/* t 0..1 */) {}
+    },
+    preload: function () {
+      if (this.loaded) return;
+      this.loaded = true;
+      [this.front, this.back].forEach(function (img) { img.loading = 'eager'; });
+      if (this.mode === 'sequence') this.sequence.load();
+    },
+    render: function (f) {
+      // 0–30% 인디고 면이 가운데로 접힘
+      var a = ease(clamp(f / 0.3, 0, 1));
+      var s = (1 - a).toFixed(4);
+      this.fold[0].style.transform = 'scaleX(' + s + ')';
+      this.fold[1].style.transform = 'scaleX(' + s + ')';
+      if (this.mode === 'sequence') { this.sequence.draw(clamp((f - 0.3) / 0.7, 0, 1)); return a; }
+      // 30–55% 앞판 페이드인 + 0.96→1, 55–85% 앞→뒤 크로스페이드
+      var fi = easeOut(clamp((f - 0.3) / 0.25, 0, 1));
+      var x = ease(clamp((f - 0.55) / 0.3, 0, 1));
+      this.front.style.opacity = (fi * (1 - x)).toFixed(3);
+      this.front.style.transform = 'scale(' + (0.96 + 0.04 * fi).toFixed(4) + ')';
+      this.back.style.opacity = x.toFixed(3);
+      this.back.style.transform = 'scale(' + (1 - 0.02 * (1 - x)).toFixed(4) + ')';
+      // 85–100% 캡션
+      var c = easeOut(clamp((f - 0.85) / 0.12, 0, 1));
+      this.cap.style.opacity = c.toFixed(3);
+      this.cap.style.transform = 'translate3d(0,' + ((1 - c) * 12).toFixed(1) + 'px,0)';
+      return a;
+    },
+    reset: function () {
+      [this.fold[0], this.fold[1], this.front, this.back, this.cap].forEach(function (el) {
+        el.style.transform = ''; el.style.opacity = '';
+      });
+    }
+  };
+
+  /* ---------------------------------------------------------- 측정 */
+  function measure() {
+    M.vw = root.clientWidth;
+    M.vh = window.innerHeight;
+    root.style.setProperty('--pw', M.vw + 'px');
+    if (mode !== 'roll') { root.style.removeProperty('--pw'); }
+    M.rollTop = pageTop(roll);
+    M.S = Math.max(1, roll.offsetHeight - M.vh);
+    var trackW = track.scrollWidth;
+    var maxX = Math.max(0, trackW - M.vw);
+    M.X = panels.map(function (p) {
+      var x = p.offsetLeft - (M.vw - p.offsetWidth) / 2;
+      return clamp(x, 0, maxX);
+    });
+    M.finTop = pageTop(finaleEl);
+    M.finS = Math.max(1, finaleEl.offsetHeight - M.vh);
+    M.docMax = Math.max(1, root.scrollHeight - M.vh);
+    M.chapterBeat = [];
+    panels.forEach(function (p, i) { if (p.hasAttribute('data-chapter')) M.chapterBeat.push(i); });
+    // 셀비지 X 위치 = 각 챕터 정지 구간 중앙의 문서 진행도
+    marks.forEach(function (m, k) {
+      var i = M.chapterBeat[k];
+      var y = M.rollTop + ((i + 0.5) / N) * M.S;
+      m.style.left = (clamp(y / M.docMax, 0, 1) * 100).toFixed(3) + '%';
+    });
+  }
+
+  /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지, (.8,1] 퇴장 */
+  function trackX(u) {
+    var i = Math.floor(u), f = u - i;
+    if (i >= N) return { x: M.X[N - 1], beat: N - 1, s: 0 };
+    if (i > 0 && f < 0.2) {
+      var s1 = 0.5 + f / 0.4;
+      return { x: lerp(M.X[i - 1], M.X[i], ease(s1)), beat: i, s: s1 };
+    }
+    if (i < N - 1 && f > 0.8) {
+      var s2 = (f - 0.8) / 0.4;
+      return { x: lerp(M.X[i], M.X[i + 1], ease(s2)), beat: i, s: s2, next: i + 1 };
+    }
+    return { x: M.X[i], beat: i, s: 0 };
+  }
+
+  function reveal(i) {
+    var p = panels[i];
+    if (p && !p.classList.contains('is-in')) p.classList.add('is-in');
+    // 다음 두 패널 이미지 미리 로드
+    for (var k = i + 1; k <= i + 2 && k < N; k++) {
+      panels[k].querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; });
+    }
+  }
+
+  function setTone(l, r) {
+    if (l !== state.l) { hud.setAttribute('data-l', l); state.l = l; }
+    if (r !== state.r) { hud.setAttribute('data-r', r); state.r = r; }
+  }
+  function setLot(t) {
+    if (t !== state.lot) { hudLot.textContent = t; state.lot = t; }
+  }
+  function lotFor(i) {
+    for (var k = i; k >= 0; k--) { var t = panels[k].getAttribute('data-lot'); if (t) return t; }
+    return '';
+  }
+
+  /* ---------------------------------------------------------- 프레임 갱신 */
+  function update() {
+    state.ticking = false;
+    var y = window.scrollY || window.pageYOffset;
+    var docP = clamp(y / M.docMax, 0, 1);
+
+    if (mode !== 'roll') {
+      svProg.style.transform = 'scaleY(' + docP.toFixed(4) + ')';
+      // 세로 모드 등장: 화면 아래 12% 선을 넘은 패널 (IntersectionObserver 보조)
+      for (var k = 0; k < N; k++) {
+        var pk = panels[k];
+        if (!pk.classList.contains('is-in') && pk.getBoundingClientRect().top < M.vh * 0.88) pk.classList.add('is-in');
+      }
+      return;
+    }
+    svProg.style.transform = 'scaleX(' + docP.toFixed(4) + ')';
+
+    var u = clamp((y - M.rollTop) / M.S, 0, 1) * N;
+    var t = trackX(u);
+    track.style.transform = 'translate3d(' + (-t.x).toFixed(2) + 'px,0,0)';
+
+    // 현재 비트: 전환 중이면 절반 넘은 쪽
+    var cur = t.next !== undefined ? (t.s >= 0.5 ? t.next : t.beat) : (t.s && t.s < 0.5 ? t.beat - 1 : t.beat);
+    cur = clamp(cur, 0, N - 1);
+    reveal(cur);
+    if (t.next !== undefined && t.s > 0.3) reveal(t.next);
+    if (cur >= N - 3) Finale.preload();               // Ch8부터 피날레 미리 로드
+
+    var lot = lotFor(cur);
+    var p = panels[cur];
+    var tl = p.getAttribute('data-l'), tr = p.getAttribute('data-r');
+
+    // X 찍기: 정지 구간에 들어간 챕터까지
+    var stamped = 0;
+    var entering = t.next === undefined && t.s > 0;
+    M.chapterBeat.forEach(function (bi) { if (bi < t.beat || (bi === t.beat && !entering) || y > M.rollTop + M.S) stamped++; });
+
+    // finale
+    var fRaw = (y - M.finTop) / M.finS;
+    var f = clamp(fRaw, 0, 1);
+    var fold = Finale.render(f);
+    if (y >= M.finTop - M.vh * 0.5) {
+      lot = finaleEl.getAttribute('data-lot');
+      if (y >= M.finTop) { tl = fold > 0.6 ? 'ecru' : 'indigo'; tr = tl; }
+    }
+    var endTop = pageTop(endingEl);
+    var atEnd = y + M.vh * 0.5 >= endTop;
+    if (atEnd) { lot = ''; tl = 'indigo'; tr = 'indigo'; }
+    hud.classList.toggle('is-end', atEnd);
+    setLot(cur === 0 && y < M.rollTop + M.S ? '' : lot);
+    setTone(tl, tr);
+
+    if (stamped !== state.stamped) {
+      state.stamped = stamped;
+      marks.forEach(function (m, k) { m.classList.toggle('is-on', k < stamped); });
+      hudN.textContent = (stamped < 10 ? '0' : '') + stamped;
+    }
+    state.active = cur;
+  }
+
+  function onScroll() {
+    if (!state.ticking) { state.ticking = true; window.requestAnimationFrame(update); }
+  }
+
+  /* ---------------------------------------------------------- 모드 전환 */
+  var io = null;
+  function setMode() {
+    var next = (mqWide.matches && !mqReduce.matches && !isPrint) ? 'roll' : 'flow';
+    if (next !== mode) {
+      mode = next;
+      root.classList.toggle('is-roll', mode === 'roll');
+      track.style.transform = '';
+      if (mode !== 'roll') { Finale.reset(); svProg.style.transform = ''; }
+      setupObserver();
+    }
+    measure();
+    update();
+  }
+
+  function setupObserver() {
+    if (io) { io.disconnect(); io = null; }
+    if (mode === 'roll' || !('IntersectionObserver' in window)) {
+      if (mode !== 'roll') panels.forEach(function (p) { p.classList.add('is-in'); });
+      return;
+    }
+    io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+      });
+    }, { rootMargin: '0px 0px -15% 0px', threshold: 0.05 });
+    panels.forEach(function (p) { io.observe(p); });
+  }
+
+  /* ---------------------------------------------------------- 키보드 · 앵커 */
+  function targets() {
+    var list = [];
+    for (var i = 0; i < N; i++) {
+      list.push(i === 0 ? M.rollTop : M.rollTop + ((i + 0.5) / N) * M.S);
+    }
+    list.push(M.finTop + M.finS * 0.45);
+    list.push(M.finTop + M.finS);
+    list.push(Math.min(pageTop(endingEl), M.docMax));
+    return list;
+  }
+  function go(y) {
+    window.scrollTo({ top: Math.round(y), behavior: mqReduce.matches ? 'auto' : 'smooth' });
+  }
+  function beatOf(el) { return panels.indexOf(el); }
+
+  document.addEventListener('keydown', function (e) {
+    if (mode !== 'roll' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    var dir = 0;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) dir = 1;
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) dir = -1;
+    if (!dir) return;
+    e.preventDefault();
+    var y = window.scrollY, list = targets(), dest = null;
+    if (dir > 0) { for (var i = 0; i < list.length; i++) if (list[i] > y + 4) { dest = list[i]; break; } }
+    else { for (var j = list.length - 1; j >= 0; j--) if (list[j] < y - 4) { dest = list[j]; break; } }
+    if (dest !== null) go(dest);
+  });
+
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (!a || mode !== 'roll') return;
+    var el = document.getElementById(a.getAttribute('href').slice(1));
+    var i = beatOf(el);
+    if (i < 0) return;
+    e.preventDefault();
+    go(targets()[i]);
+  });
+
+  // 포커스가 화면 밖 패널로 가면 그 비트로 이동 (Tab 이동)
+  track.addEventListener('focusin', function (e) {
+    if (mode !== 'roll') return;
+    var p = e.target.closest('[data-beat]');
+    var i = beatOf(p);
+    if (i >= 0 && i !== state.active) { track.parentNode.scrollLeft = 0; go(targets()[i]); }
+  });
+
+  /* ---------------------------------------------------------- 시작 */
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', function () { measure(); onScroll(); }, { passive: true });
+  if (mqWide.addEventListener) {
+    mqWide.addEventListener('change', setMode);
+    mqReduce.addEventListener('change', setMode);
+  } else if (mqWide.addListener) {
+    mqWide.addListener(setMode); mqReduce.addListener(setMode);
+  }
+  window.addEventListener('load', function () { measure(); update(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(); update(); });
+  setMode();
+  if (mode === 'roll') reveal(0); else panels[0].classList.add('is-in');
+})();

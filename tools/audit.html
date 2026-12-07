@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>layout audit</title>
+<style>html,body{margin:0;overflow:hidden;background:#1F2F4A}iframe{border:0;display:block}#out{position:absolute;left:-9999px}</style>
+</head>
+<body>
+<iframe id="f" title="audit"></iframe>
+<pre id="out"></pre>
+<script>
+/* 레이아웃 점검용 (배포 무관). 사용:
+   chrome --headless --window-size=W,H --dump-dom  "http://localhost:PORT/tools/audit.html?w=W&h=H&beat=3"
+   chrome --headless --window-size=W,H --screenshot "...same url..."
+   beat: 0..N-1 (롤 비트), fin0.5 (피날레 진행도), end, top, or y=PX */
+var q = new URLSearchParams(location.search);
+var W = +q.get('w') || 1440, H = +q.get('h') || 900;
+var f = document.getElementById('f');
+f.width = W; f.height = H; f.style.width = W + 'px'; f.style.height = H + 'px';
+f.src = '../index.html';
+f.onload = function () { setTimeout(go, 400); };
+
+function pageTop(el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; }
+
+function go() {
+  var win = f.contentWindow, doc = f.contentDocument;
+  var roll = doc.getElementById('roll');
+  var panels = [].slice.call(doc.querySelectorAll('[data-beat]'));
+  var N = panels.length, vh = win.innerHeight;
+  var S = roll.offsetHeight - vh, rt = pageTop(roll);
+  var b = q.get('beat') || 'top', y = 0;
+  if (/^\d+$/.test(b)) { var i = +b; y = i === 0 ? rt : rt + ((i + 0.5) / N) * S; }
+  else if (b.indexOf('fin') === 0) { var fe = doc.getElementById('finale'); y = pageTop(fe) + (fe.offsetHeight - vh) * parseFloat(b.slice(3)); }
+  else if (b === 'end') { y = pageTop(doc.getElementById('ending')); }
+  else if (b.indexOf('y=') === 0) { y = +b.slice(2); }
+  if (!doc.documentElement.classList.contains('is-roll') && /^\d+$/.test(b)) {
+    y = pageTop(panels[+b]);
+  }
+  win.scrollTo(0, y);
+  setTimeout(function () { audit(win, doc); }, 2600);
+}
+
+function audit(win, doc) {
+  var isRoll = doc.documentElement.classList.contains('is-roll');
+  var vw = doc.documentElement.clientWidth, vh = win.innerHeight;
+  var probs = [];
+  var blocks = [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending'));
+  blocks.forEach(function (p, pi) {
+    var pr = p.getBoundingClientRect();
+    var name = p.id || p.className.split(' ').slice(0, 2).join('.');
+    var bottomLimit = pr.bottom - (isRoll ? 50 : 0);
+    var els = p.querySelectorAll('p, h1, h2, li, b, span.nw, figcaption, text, img, .bars-list, .pmap-plot, .rgrid-cells, .ratio-bar');
+    [].forEach.call(els, function (el) {
+      var r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      var tag = el.tagName.toLowerCase() + (el.className && el.className.baseVal === undefined && el.className ? '.' + String(el.className).split(' ')[0] : '');
+      var txt = (el.textContent || el.getAttribute('src') || '').trim().slice(0, 24);
+      if (r.right > pr.right + 0.5) probs.push([name, 'overflow-right', tag, txt, Math.round(r.right - pr.right)]);
+      if (r.left < pr.left - 0.5) probs.push([name, 'overflow-left', tag, txt, Math.round(pr.left - r.left)]);
+      if (r.bottom > bottomLimit + 0.5 && p.classList.contains('panel')) probs.push([name, 'below-safe', tag, txt, Math.round(r.bottom - bottomLimit)]);
+      if (r.top < pr.top + (isRoll && p.classList.contains('ch') ? 52 : 0) - 0.5) probs.push([name, 'above-safe', tag, txt, Math.round(pr.top - r.top)]);
+      if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') probs.push([name, 'clipped', tag, txt]);
+    });
+    // 텍스트 열과 비주얼 겹침
+    var vis = p.querySelector('.vis');
+    if (vis) {
+      var vr = vis.getBoundingClientRect();
+      var inner = vis.firstElementChild ? vis.firstElementChild.getBoundingClientRect() : vr;
+      ['.q', '.fig-v', '.ans', '.meta', '.kick', '.fig-sub'].forEach(function (s) {
+        var e = p.querySelector(s); if (!e) return;
+        var r = e.getBoundingClientRect();
+        // 실제 글자 폭 (블록 폭이 아니라)
+        var range = doc.createRange(); range.selectNodeContents(e); var rr = range.getBoundingClientRect();
+        if (rr.right > inner.left && rr.left < inner.right && rr.bottom > inner.top && rr.top < inner.bottom) probs.push([name, 'overlap-vis', s, Math.round(rr.right - inner.left)]);
+      });
+    }
+  });
+  var res = win.performance.getEntriesByType('resource').filter(function (e) { return /jsdelivr|gstatic|googleapis/.test(e.name); })
+    .map(function (e) { return [e.name.split('/').pop().slice(0, 48), e.transferSize, e.encodedBodySize]; });
+  var out = { res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
+  document.getElementById('out').textContent = JSON.stringify(out);
+  document.title = 'done';
+}
+</script>
+</body>
+</html>
