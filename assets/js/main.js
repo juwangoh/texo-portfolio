@@ -22,12 +22,19 @@
   var hudN = document.getElementById('hud-n');
   var svProg = document.getElementById('sv-prog');
   var procItems = Array.prototype.slice.call(document.querySelectorAll('#hud-proc li'));
+  var lensBtn = document.getElementById('lens-btn');
+  var lensHint = document.getElementById('lens-hint');
+  var hem = document.getElementById('hem');
+  // v3: 마스크 리빌·깊이 레이어 대상
+  var tiles = panels.map(function (p) { return p.hasAttribute('data-chapter') ? p.querySelector('.vis') : null; });
+  var depthImg = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo > img, .photo > .photo-link > img, .photo > .hem-stage')) : []; });  // Ch4는 사진과 접기 레이어를 함께 옮김
+  var depthLab = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo figcaption, .photo .ratio')) : []; });
   var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
 
   var N = panels.length;
   var mode = '';
   var M = { vw: 0, vh: 0, rollTop: 0, S: 1, A: [], B: [], narrow: [], finTop: 0, finS: 1, docMax: 1, chapterBeat: [] };
-  var state = { active: -1, stamped: -1, lot: null, l: '', r: '', peek: -1, ticking: false };
+  var state = { active: -1, stamped: -1, lot: null, l: '', r: '', peek: -1, ticking: false, clip: [], depth: [], fold: -1, hemHover: false, hemTap: false, lensUsed: false, hint: null };
 
   // 인쇄용: 모든 이미지 즉시 로드
   if (isPrint) {
@@ -47,7 +54,7 @@
   var Finale = {
     mode: 'crossfade', // 'crossfade' | 'sequence'
     el: finaleEl,
-    fold: finaleEl.querySelectorAll('.fin-fold span'),
+    zoom: finaleEl.querySelector('.fin-zoom'),
     front: finaleEl.querySelector('.fin-front'),
     back: finaleEl.querySelector('.fin-back'),
     cap: finaleEl.querySelector('.fin-cap'),
@@ -66,16 +73,20 @@
       if (this.mode === 'sequence') this.sequence.load();
     },
     render: function (f) {
-      // 0–30% 인디고 면이 가운데로 접힘
-      var a = ease(clamp(f / 0.3, 0, 1));
-      var s = (1 - a).toFixed(4);
-      this.fold[0].style.transform = 'scaleX(' + s + ')';
-      this.fold[1].style.transform = 'scaleX(' + s + ')';
+      // 0–25% 인디고 면이 다가옴 scale 1 → 1.15 (화면을 덮음), 25–40% 면이 걷히며 코트로 (45R 확대 전환)
+      var z = ease(clamp(f / 0.25, 0, 1));
+      var o = 1 - ease(clamp((f - 0.25) / 0.15, 0, 1));
+      this.zoom.style.transform = 'scale(' + (1 + 0.15 * z).toFixed(4) + ')';
+      this.zoom.style.opacity = o.toFixed(3);
+      var a = 1 - o;   // 0 = 인디고가 덮음, 1 = 걷힘
+      this.dark = 1 + 0.15 * z >= 1.13 && o > 0.4;  // 화면 가장자리(HUD 자리)까지 인디고가 덮었는지
       if (this.mode === 'sequence') { this.sequence.draw(clamp((f - 0.3) / 0.7, 0, 1)); return a; }
-      // 30–55% 앞판 페이드인 + 0.96→1, 55–85% 앞→뒤 크로스페이드
-      var fi = easeOut(clamp((f - 0.3) / 0.25, 0, 1));
+      // v3.1: 코트는 반투명 구간 없이 보인다. 인디고 면이 화면을 다 덮은 순간(22%) 그 뒤에서 앞판을 불투명하게 켜 두고,
+      // 면이 걷히면 곧바로 또렷하다(전에는 앞판 opacity가 30–55% 동안 0→1이라 종이색이 비쳐 회색 막처럼 보였음).
+      // 25–45% 앞판 0.96→1, 55–85% 뒤판이 불투명한 앞판 위로 올라오고, 앞판은 뒤판이 거의 덮은 뒤(70%~)에 빠진다
+      var fi = easeOut(clamp((f - 0.25) / 0.2, 0, 1));
       var x = ease(clamp((f - 0.55) / 0.3, 0, 1));
-      this.front.style.opacity = (fi * (1 - x)).toFixed(3);
+      this.front.style.opacity = f < 0.22 ? '0' : (1 - ease(clamp((x - 0.7) / 0.3, 0, 1))).toFixed(3);
       this.front.style.transform = 'scale(' + (0.96 + 0.04 * fi).toFixed(4) + ')';
       this.back.style.opacity = x.toFixed(3);
       this.back.style.transform = 'scale(' + (1 - 0.02 * (1 - x)).toFixed(4) + ')';
@@ -86,7 +97,7 @@
       return a;
     },
     reset: function () {
-      [this.fold[0], this.fold[1], this.front, this.back, this.cap].forEach(function (el) {
+      [this.zoom, this.front, this.back, this.cap].forEach(function (el) {
         el.style.transform = ''; el.style.opacity = '';
       });
     }
@@ -138,6 +149,53 @@
     }
     var lo = i > 0 ? 0.2 : 0, hi = i < N - 1 ? 0.8 : 1;
     return { x: lerp(M.A[i], M.B[i], clamp((f - lo) / (hi - lo), 0, 1)), beat: i, s: 0 };
+  }
+
+  /* v3 마스크 리빌: 타일이 진입 구간(앞 비트 퇴장 20% + 이 비트 진입 20%)에서 왼→오 inset 해제.
+     사진 블리드가 잘리지 않게 위아래는 음수 inset */
+  function setClip(i, r) {
+    var el = tiles[i]; if (!el) return;
+    var k = Math.round(r * 1000);
+    if (state.clip[i] === k) return;
+    state.clip[i] = k;
+    el.style.clipPath = k >= 1000 ? '' : 'inset(-25% ' + ((1 - r) * 100).toFixed(2) + '% -25% 0)';
+  }
+  /* v3 깊이 레이어: 트랙 이동량 d(정지 중앙 기준)에 대해 사진 0.92배, 라벨 1.06배 속도. 최대 24px */
+  function setDepth(i, d) {
+    if (!depthImg[i].length) return;
+    var k = Math.round(d);
+    if (state.depth[i] === k) return;
+    state.depth[i] = k;
+    var a = clamp(0.08 * d, -24, 24), b = clamp(-0.06 * d, -24, 24);
+    depthImg[i].forEach(function (el) { el.style.transform = k ? 'translate3d(' + a.toFixed(1) + 'px,0,0)' : ''; });
+    depthLab[i].forEach(function (el) { el.style.transform = k ? 'translate3d(' + b.toFixed(1) + 'px,0,0)' : ''; });
+  }
+  /* v3.1 Ch4 밑단 접기: 정지 구간 진행도 0→1 = 펴진 밑단이 커프 아래 가장자리를 축으로 0→180deg 접힘(--fold).
+     hover·focus·탭이면 반대 상태로 토글 */
+  function setFold(p) {
+    if (!hem) return;
+    var on = state.hemHover !== state.hemTap;  // hover(마우스·포커스)와 탭 중 하나만 켜졌을 때 반대 상태
+    var v = on ? (p >= 0.5 ? 0 : 1) : p;
+    if (mode !== 'roll') v = 1;
+    var k = Math.round(v * 1000);
+    if (k === state.fold) return;
+    state.fold = k;
+    hem.style.setProperty('--fold', (k / 1000).toFixed(3));
+    hem.setAttribute('aria-pressed', k >= 500 ? 'true' : 'false');
+  }
+  function hemToggle(kind, val) {
+    hem.classList.add('is-anim');
+    if (kind === 'hover') state.hemHover = val; else state.hemTap = val;
+    state.fold = -1;
+    update();
+    clearTimeout(hemToggle.t);
+    hemToggle.t = setTimeout(function () { hem.classList.remove('is-anim'); }, 750);
+  }
+  function lensSet(on) {
+    root.classList.toggle('lens', on);
+    lensBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    state.lensUsed = true;
+    measure(); update();
   }
 
   /* 좁은 패널 정지 중: 오른쪽에 걸친 다음 패널은 면 색만 보이게 */
@@ -196,6 +254,14 @@
     var t = trackX(u);
     setPeek(t.s === 0 && t.next === undefined && M.narrow[t.beat] && t.beat < N - 1 ? t.beat + 1 : -1);
     track.style.transform = 'translate3d(' + (-t.x).toFixed(2) + 'px,0,0)';
+    for (var pi = 0; pi < N; pi++) {
+      if (tiles[pi]) setClip(pi, clamp((u - pi + 0.2) / 0.4, 0, 1));
+      if (depthImg[pi].length) setDepth(pi, clamp(t.x - (M.A[pi] + M.B[pi]) / 2, -400, 400));
+    }
+    if (hem) {
+      var hb = panels.indexOf(hem.closest('[data-beat]'));
+      setFold(ease(clamp((u - hb - 0.22) / 0.26, 0, 1)));  // 정지 앞쪽 절반에서 접힘 완료 → 키보드 정지(정지 중앙)에서는 접힌 상태(X 보임)
+    }
 
     // 현재 비트: 전환 중이면 절반 넘은 쪽
     var cur = t.next !== undefined ? (t.s >= 0.5 ? t.next : t.beat) : (t.s && t.s < 0.5 ? t.beat - 1 : t.beat);
@@ -219,7 +285,7 @@
     var fold = Finale.render(f);
     if (y >= M.finTop - M.vh * 0.5) {
       lot = finaleEl.getAttribute('data-lot');
-      if (y >= M.finTop) { tl = fold > 0.6 ? 'paper' : 'indigo'; tr = tl; }
+      if (y >= M.finTop) { tl = Finale.dark ? 'indigo' : 'paper'; tr = tl; }
     }
     var endTop = pageTop(endingEl);
     var atEnd = y + M.vh * 0.5 >= endTop;
@@ -229,6 +295,12 @@
     setStep(y >= M.finTop - M.vh * 0.5 ? finaleEl.getAttribute('data-step') : (p.getAttribute('data-step') || ''));
     setLot(cur === 0 && y < M.rollTop + M.S ? '' : lot);
     setTone(tl, tr);
+    // LENS 버튼·힌트: 오른쪽 면이 인디고면 밝은 글자. 힌트는 첫 챕터 정지 중, 렌즈를 한 번도 안 눌렀을 때만
+    var dark = tl === 'indigo' || tr === 'indigo';
+    lensBtn.classList.toggle('on-dark', dark);
+    lensHint.classList.toggle('on-dark', dark);
+    var hint = !state.lensUsed && cur === M.chapterBeat[0] && t.s === 0 && !atEnd;
+    if (hint !== state.hint) { state.hint = hint; lensHint.classList.toggle('is-show', hint); }
 
     if (stamped !== state.stamped) {
       state.stamped = stamped;
@@ -250,7 +322,13 @@
       mode = next;
       root.classList.toggle('is-roll', mode === 'roll');
       track.style.transform = '';
-      if (mode !== 'roll') { Finale.reset(); svProg.style.transform = ''; setPeek(-1); }
+      if (mode !== 'roll') {
+        Finale.reset(); svProg.style.transform = ''; setPeek(-1);
+        tiles.forEach(function (el, i) { if (el) { el.style.clipPath = ''; state.clip[i] = 1000; } });
+        depthImg.concat(depthLab).forEach(function (list) { list.forEach(function (el) { el.style.transform = ''; }); });
+        state.depth = [];
+        state.fold = -1; setFold(1);
+      }
       setupObserver();
     }
     measure();
@@ -289,8 +367,10 @@
 
   document.addEventListener('keydown', function (e) {
     if (mode !== 'roll' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (hem && e.target === hem && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); hemToggle('tap', !state.hemTap); return; }
     var tag = (e.target && e.target.tagName) || '';
     if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;  // LENS 버튼은 기본 동작
     var dir = 0;
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) dir = 1;
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) dir = -1;
@@ -301,6 +381,24 @@
     else { for (var j = list.length - 1; j >= 0; j--) if (list[j] < y - 4) { dest = list[j]; break; } }
     if (dest !== null) go(dest);
   });
+
+  // 강의 렌즈: 버튼 + 키보드 L
+  lensBtn.addEventListener('click', function () { lensSet(!root.classList.contains('lens')); });
+  document.addEventListener('keydown', function (e) {
+    if ((e.key === 'l' || e.key === 'L') && !e.altKey && !e.ctrlKey && !e.metaKey && mode === 'roll') {
+      var tg = (e.target && e.target.tagName) || '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tg)) return;
+      lensSet(!root.classList.contains('lens'));
+    }
+  });
+  // Ch4 밑단: hover · focus · 탭(클릭)으로 토글
+  if (hem) {
+    hem.addEventListener('pointerenter', function (e) { if (mode === 'roll' && e.pointerType === 'mouse') hemToggle('hover', true); });
+    hem.addEventListener('pointerleave', function (e) { if (mode === 'roll' && e.pointerType === 'mouse') hemToggle('hover', false); });
+    hem.addEventListener('focus', function () { if (mode === 'roll') hemToggle('hover', true); });
+    hem.addEventListener('blur', function () { if (mode === 'roll') { hemToggle('hover', false); hemToggle('tap', false); } });
+    hem.addEventListener('click', function () { if (mode === 'roll') hemToggle('tap', !state.hemTap); });
+  }
 
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href^="#"]');

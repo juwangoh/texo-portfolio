@@ -76,6 +76,14 @@ ok(not qm, f"헤드라인 물음표 0개 (content {len(heads)}개 + HTML h1/h2 {
 small = [m for m in re.findall(r"font-size:\s*(\d+(?:\.\d+)?)px", CSS) if float(m) < 12]
 ok(not small, f"CSS 글자 크기 12px 미만 0개 (찾음 {small})")
 
+# 1-4. v3 새 필드 렌더 (PLAN-v3 3절)
+n_lens = sum(1 for c in CONTENT["chapters"] if c.get("lens"))
+ok(n_lens == 9 and HTML.count('class="lens"') == n_lens, f"강의 렌즈 lens 9개 렌더 (content {n_lens}, HTML {HTML.count('class=' + chr(34) + 'lens' + chr(34))})")
+n_md = len(CONTENT["ending"].get("md_system", {}).get("steps", []))
+ok(n_md == 9 and HTML.count('class="mds-cell ') == n_md, f"MD SYSTEM 9칸 렌더 (content {n_md}, HTML {HTML.count('class=' + chr(34) + 'mds-cell ')})")
+ok('id="lens-btn"' in HTML and 'aria-pressed' in HTML, "LENS 버튼(aria-pressed) 있음")
+ok('id="hem"' in HTML and 'role="button"' in HTML, "Ch4 밑단 접기(role=button) 있음")
+
 # 2. serif
 serif_hits = []
 for name, src in (("css", CSS), ("html", HTML), ("js", JS)):
@@ -104,7 +112,7 @@ def strings(o, path=""):
         yield path, o
 
 # v3 지시서(docs/PLAN-v3.md) 필드: v2 단계에서는 아직 렌더하지 않음. v3 구현 때 이 목록을 비우고 렌더 검사를 켠다
-V3_PENDING = ("lens", "md_system")
+V3_PENDING = ()  # v3 렌더 완료(2026-12-08): lens · md_system
 pending = [path for path, _ in strings(CONTENT) if any(f".{k}" in path for k in V3_PENDING)]
 if pending:
     notes.append(f"NOTE  v3 대기 필드 {len(pending)}개는 문구 검사에서 뺌 ({', '.join(V3_PENDING)}) — PLAN-v3에서 렌더")

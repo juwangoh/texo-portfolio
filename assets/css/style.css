@@ -70,6 +70,7 @@ strong { font-weight: 700; color: var(--blue); }
 
 /* ------------------------------------------------------------ HUD / 셀비지 */
 .hud { display: none; }
+.lens-btn, .lens-hint { display: none; }
 
 .selvedge {
   position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: var(--sv);
@@ -143,6 +144,11 @@ strong { font-weight: 700; color: var(--blue); }
 .meta { order: 6; margin-top: 22px; font-size: 12px; line-height: 1.6; color: var(--ind2); }
 .meta p + p { margin-top: 4px; }
 .meta-k { font-weight: 500; letter-spacing: .08em; margin-right: 6px; }
+/* 강의 렌즈 (PLAN-v3 2-2): 본문 크기, paper 위 인디고, 왼쪽 블루 2px. 세로·인쇄는 항상 펼침, 가로 롤은 html.lens일 때만 */
+.meta .lens {
+  margin: 10px 0 12px; padding-left: 14px; border-left: 2px solid var(--blue);
+  font-family: var(--sans); font-size: 18px; line-height: 1.6; color: var(--indigo);
+}
 
 /* 비주얼은 타일 면 위 (세로 모드: 화면 폭 전체 블록) */
 .vis {
@@ -271,8 +277,10 @@ strong { font-weight: 700; color: var(--blue); }
 .gl-role { font-size: clamp(26px, 7.4vw, 30px); font-weight: 700; line-height: 1.3; letter-spacing: -.025em; }
 .gl-scope { margin-top: 14px; font-size: 17px; line-height: 1.65; max-width: 30em; }
 .gl-kpis { margin-top: 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; }
-.kpi-v { font-size: clamp(36px, 11vw, 48px); font-weight: 500; line-height: 1.02; letter-spacing: -.045em; color: var(--blue); white-space: nowrap; }
-.kpi-l { margin-top: 10px; font-size: 12px; letter-spacing: .06em; color: var(--ind2); }
+.kpi-a { display: flex; flex-direction: column; gap: 10px; text-decoration: none; }
+.kpi-l, .kpi-src { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ind2); }
+.kpi-v { display: block; font-size: clamp(36px, 11vw, 48px); font-weight: 500; line-height: 1.02; letter-spacing: -.045em; color: var(--blue); white-space: nowrap; }
+.kpi-a:hover .kpi-src, .kpi-a:focus-visible .kpi-src { color: var(--indigo); text-decoration: underline; text-underline-offset: 4px; }
 
 /* ------------------------------------------------------------ 브리지 */
 .bridge { padding-top: 56px; padding-bottom: 56px; background: var(--ecru); }
@@ -283,10 +291,30 @@ strong { font-weight: 700; color: var(--blue); }
 /* ------------------------------------------------------------ 피날레 */
 .finale { position: relative; background: var(--paper); }
 .fin-stage { padding: 64px var(--mx) 56px var(--ml); }
-.fin-fold { display: none; }
+.fin-zoom { display: none; }
 .fin-coat { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .fin-img { width: 100%; height: auto; }
 .fin-cap { margin-top: 24px; font-size: 12px; letter-spacing: .06em; text-align: center; }
+
+/* ------------------------------------------------------------ 엔딩 MD SYSTEM 맵 (PLAN-v3 2-3) */
+.mds { margin-top: 48px; }
+.mds-k { font-size: 12px; letter-spacing: .12em; color: var(--ind4); margin-bottom: 14px; }
+.mds-cells { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.mds-cell > a, .mds-cell.is-off { display: flex; flex-direction: column; gap: 6px; min-height: 100%; padding: 14px 14px 16px; text-decoration: none; }
+.mds-cell.is-on > a { background: var(--ind2); color: var(--ecru); }
+.mds-cell.is-on > a:hover { background: var(--ind3); }
+.mds-cell.is-off { outline: 1px solid var(--ind3); outline-offset: -1px; color: var(--ind4); }
+.mds-n, .mds-lot { font-size: 12px; letter-spacing: .06em; }
+.mds-cell.is-on .mds-n, .mds-cell.is-on .mds-lot { color: var(--ind4); }
+.mds-cell.is-on .mds-lot { color: var(--ecru); }
+.mds-name { font-size: 18px; font-weight: 700; line-height: 1.3; }
+.mds-note { margin-top: 14px; font-size: 18px; color: var(--ecru); }
+
+/* ------------------------------------------------------------ Ch4 밑단 접기 (PLAN-v3 2-1, v3.1: 사진이 주인공)
+   기본(세로·모션 줄이기·인쇄·JS 없음)은 사진만 = 접힌 상태. 접기 레이어는 가로 롤에서만 켠다 */
+@property --fold { syntax: "<number>"; inherits: true; initial-value: 1; }
+.hem-stage { position: relative; }
+.hem { display: none; }
 
 /* ------------------------------------------------------------ 엔딩 */
 .ending {
@@ -403,16 +431,16 @@ strong { font-weight: 700; color: var(--blue); }
   .intro-proc a { font-size: 18px; }
 
   /* glance */
+  /* 글랜스: 라벨·역할 → 범위(두 번째 축 3칸) → 지표 묶음(두 번째 축, 화면 시각 중심) */
   .glance {
     display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap);
-    grid-template-rows: auto auto auto minmax(24px, 1fr) auto minmax(0, .45fr);
+    grid-template-rows: auto auto auto minmax(24px, .7fr) auto minmax(24px, 1fr);
   }
   .gl-label { grid-column: 1 / 7; grid-row: 1; font-size: 12px; margin-bottom: 18px; }
   .gl-role { grid-column: 1 / 10; grid-row: 2; font-size: var(--qs); }
-  .gl-scope { grid-column: 3 / 10; grid-row: 3; margin-top: 22px; font-size: 19px; max-width: none; }
-  .gl-kpis { grid-column: 1 / 13; grid-row: 5; margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--gap); }
-  .kpi-v { font-size: max(64px, min(104px, calc((var(--step) * 3 - var(--gap)) / 3.6), calc(var(--ph) * .12))); }
-  .kpi-l { font-size: 12px; margin-top: 14px; }
+  .gl-scope { grid-column: 3 / 11; grid-row: 3; margin-top: 24px; font-size: 19px; max-width: none; }
+  .gl-kpis { grid-column: 3 / 13; grid-row: 5; margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--gap); }
+  .kpi-v { font-size: max(64px, min(96px, calc((var(--step) * 2.5 - var(--gap)) / 3.3), calc(var(--ph) * .11))); }
 
   /* bridge */
   .bridge { justify-content: center; padding-top: var(--top); padding-bottom: var(--bot); }
@@ -500,7 +528,7 @@ strong { font-weight: 700; color: var(--blue); }
   html.is-roll .bleed-top .photo { margin-top: calc(-1 * var(--bl)); }
   html.is-roll .bleed-bottom .vis { justify-content: flex-end; padding-bottom: 0; }
   html.is-roll .bleed-bottom .photo { margin-bottom: calc(-1 * var(--bl)); }
-  html.is-roll .bleed-bottom .photo > :not(img):not(.photo-link) { order: -1; }
+  html.is-roll .bleed-bottom .photo > :not(img):not(.photo-link):not(.hem-stage) { order: -1; }
   html.is-roll .bleed-bottom .photo figcaption { margin: 0 0 10px; }
   html.is-roll .bleed-bottom .ratio { margin: 0 0 14px; }
 
@@ -515,21 +543,9 @@ strong { font-weight: 700; color: var(--blue); }
   html.is-roll .ch--wide .txt { grid-column: 10 / 13; }
   html.is-roll .ch--wide .fig, html.is-roll .ch--wide .ans, html.is-roll .ch--wide .meta { grid-column: auto; }
 
-  /* ---- Ch3 (narrow 0.7): 헤드라인 한 줄, 타일은 4칸부터 오른쪽 끝까지, 답은 타일 아래로 3칸부터 */
-  html.is-roll .ch--narrow { grid-template-rows: auto auto minmax(16px, 1fr) auto auto auto; }
-  html.is-roll .ch--narrow .kick, html.is-roll .ch--narrow .q { grid-column: 1 / 13; }
-  html.is-roll .ch--narrow .fig { grid-column: 1 / 4; grid-row: 4; align-self: end; }
-  html.is-roll .ch--narrow .fig-sub { max-width: 9em; }
-  html.is-roll .ch--narrow .vis {
-    grid-column: 4 / 13; grid-row: 3 / 5; align-self: end;
-    margin: 0 calc(-1 * var(--mx)) 0 0;
-    padding: var(--gap) var(--mx) var(--gap) var(--gap);
-  }
-  html.is-roll .ch--narrow .etym svg { max-height: calc(var(--ph) * .3); }
-  html.is-roll .ch--narrow .ans, html.is-roll .ch--narrow .meta { grid-column: 3 / 13; }
-
-  /* ---- 브리지 (0.7, 에크루): 왼쪽 기준선, 세로 가운데 */
-  html.is-roll .bridge-t { max-width: 17em; text-wrap: balance; }
+  /* ---- 브리지 (1.0, 에크루): 가운데, 쉼표 뒤 2줄 */
+  html.is-roll .bridge { align-items: center; }
+  html.is-roll .bridge-t { text-align: center; max-width: 24em; }
 
   /* ---- 정지 중인 좁은 패널 옆으로 보이는 다음 패널: 면 색만 보이고 글·비주얼은 숨김 */
   html.is-roll .panel.is-peek > * { opacity: 0 !important; transition: opacity .3s ease !important; }
@@ -578,13 +594,78 @@ strong { font-weight: 700; color: var(--blue); }
   }
   .sv-x.is-on { color: var(--blue); opacity: 1; transform: scale(1); }
 
+  /* ---- 강의 렌즈 버튼 (오른쪽 세로 HUD, LOT 아래) + 첫 챕터 힌트 */
+  html.is-roll .lens-btn {
+    display: flex; align-items: center; gap: 6px;
+    position: fixed; z-index: 32; right: 14px; top: 136px; margin: 0; padding: 6px;  /* LOT(가장 긴 LOT S-001이 110px에서 끝남)과 32px 띄움 */
+    writing-mode: vertical-rl; font: 500 12px/1 var(--mono); letter-spacing: .14em;
+    color: var(--ind2); background: none; border: 0; cursor: pointer; transition: color .3s;
+  }
+  html.is-roll .lens-btn::before { content: ""; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
+  html.is-roll .lens-btn[aria-pressed="true"] { color: var(--indigo); }
+  html.is-roll .lens-btn[aria-pressed="true"]::before { background: var(--blue); border-color: var(--blue); }
+  html.is-roll .lens-btn.on-dark { color: var(--ind4); }
+  html.is-roll .lens-btn.on-dark[aria-pressed="true"] { color: var(--ecru); }
+  html.is-roll .lens-hint {
+    display: block; position: fixed; z-index: 32; right: 44px; top: 144px; margin: 0;
+    font-size: 12px; letter-spacing: .08em; color: var(--indigo); white-space: nowrap;
+    opacity: 0; transform: translate3d(8px, 0, 0); transition: opacity .4s, transform .4s var(--ease); pointer-events: none;
+  }
+  html.is-roll .lens-hint.on-dark { color: var(--ecru); }
+  html.is-roll .lens-hint.is-show { opacity: 1; transform: none; }
+  html.is-roll .meta .lens { display: none; }
+  /* 낮은 창: 세로 HUD 항목끼리 붙지 않게 과정 간격을 줄이고, 더 낮으면 LOT를 접고 LENS를 위로 올린다 */
+  @media (max-height: 783px) { .hud-proc { gap: 8px; } }
+  @media (max-height: 740px) {
+    .hud-lot { display: none; }
+    html.is-roll .lens-btn { top: 24px; }
+    html.is-roll .lens-hint { top: 32px; }
+  }
+  html.is-roll.lens .meta .lens { display: block; }
+
+  /* ---- Ch4 밑단 접기: 사진 위 레이어. --fold 0 = 펴진 밑단(X 안 보임) → 1 = 접힌 밑단(사진 그대로).
+     움직이는 것은 transform·opacity뿐. 좌표·음영 값은 sync_content.py hem_html()이 #hem 인라인 변수로 넣는다 */
+  /* 타일은 사진에 맞춰 줄인다(Ch5처럼 타일 top이 사진 높이로 정해짐). 아래 끝과 사진 블리드는 그대로 */
+  html.is-roll .ch .vis.vis--hem { align-self: end; margin-top: 0; padding-top: var(--gap); }
+  html.is-roll .hem {
+    display: block; position: absolute; inset: 0; overflow: hidden; cursor: pointer;
+    perspective: 1100px; perspective-origin: var(--ox) var(--oy); --fold: 0;
+  }
+  .hem span, .hem i, .hem em { position: absolute; inset: 0; display: block; }
+  .hem i { background: url("../img/ch4-selvedge-x.webp") 0 0 / 100% 100% no-repeat; transform-origin: 0 0; }
+  .hem.is-anim { transition: --fold .7s var(--ease); }
+  /* 펴진 밑단이 바닥에 떨구는 그늘 */
+  .hem-cast { filter: blur(8px); opacity: calc(.55 - var(--fold) * 1.3); transform: translate3d(1.5%, 2.2%, 0); }
+  .hem-cast i { background: var(--sh-cast); }
+  /* 커프 자리를 덮는 다리 원단 + 배경 조각: 접힘이 끝날 때 걷힘 */
+  .hem-under { opacity: calc((1 - var(--fold)) * 7); }
+  .hem-cover { -webkit-mask-image: var(--m-cover); mask-image: var(--m-cover); -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .hem-cover em { background: var(--sh-cover); opacity: calc(var(--fold) * 1.6); }
+  /* 접히는 밑단: 축 = 커프 아래 가장자리 */
+  .hem-flap {
+    transform-style: preserve-3d; transform-origin: var(--ox) var(--oy); will-change: transform;
+    transform: rotate3d(var(--ex), var(--ey), 0, calc(var(--fold) * 180deg));
+  }
+  .hem-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .hem-back { transform-origin: var(--ox) var(--oy); transform: rotate3d(var(--ex), var(--ey), 0, -180deg); }
+  .hem-front { -webkit-mask-image: var(--m-front); mask-image: var(--m-front); }
+  .hem-front em { background: var(--sh-front); opacity: calc(.25 + var(--fold) * 1.5); }
+  .hem-back em { background: var(--sh-back); opacity: calc((1 - var(--fold)) * 1.8); }
+  .hem u { position: absolute; display: block; height: 0; transform-origin: 0 0; border-top: 1.5px dashed var(--clay); opacity: .75; }
+
+  /* ---- 엔딩 MD SYSTEM: 가로 9칸 */
+  .mds-cells { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+
   /* finale sticky */
   html.is-roll .finale { height: 250vh; min-height: 0; }
   html.is-roll .fin-stage { position: sticky; top: 0; height: 100vh; overflow: hidden; padding: 0; }
-  html.is-roll .fin-fold { display: flex; position: absolute; inset: 0; z-index: 2; }
-  html.is-roll .fin-fold span { flex: 1; background: var(--indigo); will-change: transform; }
-  html.is-roll .fin-fold span:first-child { transform-origin: 100% 50%; border-right: 1px solid var(--ind2); }
-  html.is-roll .fin-fold span:last-child { transform-origin: 0 50%; }
+  /* 피날레 확대 전환 (PLAN-v3 1-3, 45R): 인디고 면이 scale 1 → 1.15로 다가와 화면을 덮은 뒤 사라지며 코트 */
+  html.is-roll .fin-zoom {
+    display: flex; align-items: center; justify-content: center;
+    position: absolute; z-index: 2; top: 6.5vh; bottom: 6.5vh; left: 6.5vw; right: 6.5vw;
+    background: var(--indigo); transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  html.is-roll .fin-zoom-x { width: 28px; height: 28px; color: var(--blue); }
   html.is-roll .fin-coat { display: block; position: absolute; left: 0; right: 0; top: 7vh; bottom: calc(var(--sv) + 15vh); max-width: none; margin: 0; }
   html.is-roll .fin-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; will-change: transform, opacity; }
   html.is-roll .fin-cap { position: absolute; left: 0; right: 0; bottom: calc(var(--sv) + 7vh); margin: 0; font-size: 12px; opacity: 0; }
@@ -606,6 +687,7 @@ strong { font-weight: 700; color: var(--blue); }
   .js .glance .gl-scope { transition-delay: .15s; }
   .js .glance .gl-kpis { transition-delay: .25s; }
   .is-roll.js .ch--photo .photo { transform: translate3d(24px, 0, 0); }
+  .is-roll.js .vis--hem .photo { transform: translate3d(0, 18px, 0); }  /* Ch4 사진은 오른쪽 여백 끝까지 차서, 옆에서 들어오면 세로 HUD 자리에 닿는다 */
   .js .is-in .kick, .js .is-in .q, .js .is-in .fig, .js .is-in .ans, .js .is-in .meta, .js .is-in .bridge-t,
   .js .ch--photo.is-in .photo, .js .ch--wide.is-in .photo, .js .glance.is-in > * { opacity: 1; transform: none; }
 
@@ -651,8 +733,16 @@ strong { font-weight: 700; color: var(--blue); }
   .fin-coat { display: grid; width: 100%; max-height: 150mm; }
   .fin-img { opacity: 1 !important; transform: none !important; max-height: 150mm; width: 100%; object-fit: contain; }
   .fin-cap { opacity: 1 !important; transform: none !important; }
-  .end-slogan { font-size: 72px; }
-  .end-grid { margin-top: 48px; }
-  .end-src { margin-top: 40px; }
+  .end-slogan { font-size: 64px; }
+  .ending { padding-top: 56px; padding-bottom: 40px; }
+  .mds { margin-top: 28px; }
+  .mds-cells { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
+  .mds-cell > a, .mds-cell.is-off { padding: 10px 10px 12px; }
+  .mds-name { font-size: 12px; }
+  .mds-note { font-size: 12px; margin-top: 10px; }
+  .end-grid { margin-top: 28px; }
+  .end-src { margin-top: 24px; }
+  .end-list li { line-height: 1.6; font-size: 12px; }
+  .end-list .mono { line-height: 1.6; }
   a[href]::after { content: none; }
 }

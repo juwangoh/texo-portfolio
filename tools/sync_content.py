@@ -7,6 +7,7 @@
 """
 import html
 import json
+import math
 import re
 from pathlib import Path
 
@@ -202,12 +203,14 @@ def vis_price_map(v, coat_label, note=""):
     )
 
 
-def vis_photo(v, n, title, lazy=True, link=False):
+def vis_photo(v, n, title, lazy=True, link=False, overlay=""):
     w, h = img_size(v["src"])
     img = (
         f'<img src="{esc(v["src"])}" alt="{esc(v["alt"])}" width="{w}" height="{h}" '
         f'loading="lazy" decoding="async">'
     )
+    if overlay:  # v3.1 Ch4: 사진 위에 밑단 접기 레이어를 얹음
+        img = f'<div class="hem-stage">{img}{overlay}</div>'
     if link:
         img = f'<a class="photo-link" href="{esc(v["src"])}" target="_blank" rel="noopener" aria-label="작업지시서 원본 크기로 보기">{img}</a>'
     ratio = ""
@@ -228,7 +231,9 @@ def vis_photo(v, n, title, lazy=True, link=False):
 
 # ---------------------------------------------------------------- v2 안티그리드 배정 (docs/PLAN-v2.md 3절)
 # 패널 폭(× 화면 폭): 인트로·글랜스 1.0, 브리지 0.7, 챕터는 아래 표
-WIDTH = {1: 1.3, 2: 1.0, 3: 0.7, 4: 1.3, 5: 1.3, 6: 1.0, 7: 1.3, 8: 1.0, 9: 1.0}
+WIDTH = {1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0, 8: 1.0, 9: 1.0}  # 2026-12-08 메인: 1.3 패널이 정지 중 HUD 밑·화면 밖으로 흘러 전부 1.0 (규칙 D2·B3)
+# (v3.1: Ch4는 1.0. 1.3 패널은 정지 중에도 흘러서, 밑단이 접히는 동안 사진이 화면 끝·세로 HUD 자리에 걸렸음)
+# (v2 메인 검수: 0.7 패널은 정지 중 오른쪽 30%가 빈 면으로 보여 브리지·Ch3 모두 1.0으로 되돌림)
 # 비주얼 타일 면: 숫자 챕터 중 1·7만 인디고, Ch5는 RAW ECRU(원단 이면), 나머지는 ECRU TINT
 TONE = {1: "indigo", 7: "indigo", 5: "ecru"}
 # 타일 시작 높이 계단: 12 / 20 / 8 vh 순환
@@ -245,8 +250,132 @@ def qhtml(q):
     return " ".join(f'<span class="qseg">{esc(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
 
 
+def segs(t):
+    """문장을 쉼표 뒤에서만 끊기게: 쉼표 단위를 inline-block으로 묶음(강조 **x** 유지)"""
+    parts = t.split(", ")
+    if len(parts) == 1:
+        return rich(t)
+    return " ".join(f'<span class="qseg">{rich(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
+
+
 def wattr(k):
     return f"{k:.1f}"
+
+
+# ---------------------------------------------------------------- v3.1 Ch4 밑단 접기 (docs/PLAN-v3.md 2-1, 사진이 주인공)
+# 실제 사진(ch4-selvedge-x, 1264×848) 위에 레이어를 얹어 "펴진 밑단 → 접힌 밑단"을 만든다. 좌표는 모두 사진 px.
+#   cover : 접힌 커프(에크루) 자리를 덮는 인디고 면. 같은 사진의 다리 부분을 확대해 가져오고(주름선 위의 점을 중심으로 확대해
+#           주름이 이어짐), 위쪽 경계는 마스크로 흐리게 섞음
+#   bg    : 커프가 다리보다 왼쪽으로 불룩한 부분을 사진 배경으로 덮어 다리 윤곽을 곧게 함
+#   flap  : 접히는 밑단. 앞면 = 인디고 겉(커프 아래로 펴진 부분), 뒷면 = 사진의 커프 그대로(셀비지와 블루 X).
+#           커프 아래 가장자리를 축으로 0 → 180deg 돌면 뒷면이 사진의 커프 자리에 정확히 겹친다
+#   음영 그라디언트와 마스크는 이 한 곳에서만 쓰고, 값은 #hem의 인라인 변수로 넣는다(style.css에는 그라디언트·rgba 없음)
+HEM_W, HEM_H = 1264, 848
+HEM_SIL = [  # 커프 윤곽 (시계 방향)
+    (305, 211), (340, 212), (400, 227), (455, 244), (560, 273), (650, 298), (680, 312), (725, 342), (800, 377),
+    (900, 432), (990, 495), (1012, 540), (1017, 560), (1005, 590), (980, 635), (940, 720), (900, 765), (880, 770),
+    (840, 750), (790, 720), (740, 685), (640, 640), (540, 605), (440, 575), (340, 530), (265, 490), (215, 460),
+    (180, 430), (170, 405), (190, 380), (240, 325), (280, 255),
+]
+HEM_EXT = [(346, 192), (396, 124), (520, 150), (650, 190), (750, 230), (850, 280), (940, 335), (1076, 452), (1036, 506), (1020, 540)]  # cover 위쪽 연장(다리 위)
+HEM_BG = [(296, 184), (349, 184), (340, 208), (190, 448), (184, 458), (146, 458), (150, 400), (180, 368), (230, 314), (270, 246)]
+HEM_AXIS = ((570, 629), 24.5)   # 접는 축: 커프 아래 가장자리 위의 점, 기울기(deg)
+HEM_DEPTH, HEM_UP = 270, 60     # 펴진 밑단 길이, 축 위로 겹치는 폭(마스크로 흐림)
+
+
+def _hem_offset(poly, d):
+    out, n = [], len(poly)
+    for i in range(n):
+        (x0, y0), (x1, y1), (x2, y2) = poly[i - 1], poly[i], poly[(i + 1) % n]
+
+        def nrm(ax, ay, bx, by):
+            dx, dy = bx - ax, by - ay
+            ln = math.hypot(dx, dy) or 1
+            return dy / ln, -dx / ln
+
+        n1, n2 = nrm(x0, y0, x1, y1), nrm(x1, y1, x2, y2)
+        mx, my = n1[0] + n2[0], n1[1] + n2[1]
+        ln = math.hypot(mx, my) or 1
+        out.append((x1 + d * mx / ln, y1 + d * my / ln))
+    return out
+
+
+def _hem_poly(poly):
+    return "polygon(" + ",".join(f"{x / HEM_W * 100:.2f}% {y / HEM_H * 100:.2f}%" for x, y in poly) + ")"
+
+
+def _hem_grad(a, b, d0, d1):
+    """직선 a→b의 아래쪽으로 가는 linear-gradient 각도, 직선에서 d0·d1 px 떨어진 곳의 정지점(%)"""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dx, dy)
+    m = (-dy / ln, dx / ln)
+    g = math.atan2(m[0], -m[1])
+    gl = abs(HEM_W * math.sin(g)) + abs(HEM_H * math.cos(g))
+
+    def pos(d):
+        px, py = a[0] + d * m[0], a[1] + d * m[1]
+        return ((px - HEM_W / 2) * m[0] + (py - HEM_H / 2) * m[1]) / gl * 100 + 50
+
+    return f"{math.degrees(g) % 360:.2f}deg", f"{pos(d0):.2f}%", f"{pos(d1):.2f}%"
+
+
+def _hem_tex(pivot, s):
+    """사진을 pivot 중심으로 s배 확대해 다리 원단을 가져오는 transform"""
+    return f"translate({pivot[0] * (1 - s) / HEM_W * 100:.2f}%,{pivot[1] * (1 - s) / HEM_H * 100:.2f}%) scale({s})"
+
+
+def hem_html():
+    (hx, hy), deg = HEM_AXIS
+    ang = math.radians(deg)
+    e = (math.cos(ang), math.sin(ang))
+    nv = (-e[1], e[0])
+
+    def axis(x):
+        return (x, hy + (x - hx) * e[1] / e[0])
+
+    f1, f2 = axis(190), axis(896)
+    front = [
+        (224, 398),
+        (f2[0] - HEM_UP * nv[0], f2[1] - HEM_UP * nv[1]),
+        (f2[0] + HEM_DEPTH * nv[0], f2[1] + HEM_DEPTH * nv[1]),
+        (f1[0] + HEM_DEPTH * nv[0] - 18, f1[1] + HEM_DEPTH * nv[1] - 2),
+        f1,
+    ]
+    cov = _hem_offset(HEM_SIL, 5)
+    cover = cov[:1] + HEM_EXT + cov[HEM_SIL.index((1017, 560)):]
+    g1 = _hem_grad((305, 211), (640, 300), -94, -40)     # 커프 위 가장자리 왼쪽 구간
+    g2 = _hem_grad((725, 342), (1012, 540), -94, -40)    # 오른쪽 구간
+    gf = _hem_grad(axis(0), axis(1000), -50, -5)         # 접는 축
+    dark = "rgba(10,16,30,{})"
+    var = {
+        "ox": f"{hx / HEM_W * 100:.2f}%", "oy": f"{hy / HEM_H * 100:.2f}%", "ex": f"{e[0]:.4f}", "ey": f"{e[1]:.4f}",
+        "m-cover": f"linear-gradient({g1[0]},transparent {g1[1]},#000 {g1[2]}),linear-gradient({g2[0]},transparent {g2[1]},#000 {g2[2]})",
+        "m-front": f"linear-gradient({gf[0]},transparent {gf[1]},#000 {gf[2]})",
+        "sh-cover": f"linear-gradient({gf[0]},{dark.format(0)} 35%,{dark.format('.7')})",
+        "sh-front": f"linear-gradient({gf[0]},{dark.format('.5')},{dark.format(0)} 60%)",
+        "sh-back": f"linear-gradient({gf[0]},{dark.format('.15')},{dark.format('.6')})",
+        "sh-cast": dark.format(1),
+    }
+    style = ";".join(f"--{k}:{val}" for k, val in var.items())
+    stitch = (
+        f"left:{(front[3][0] - 20 * nv[0]) / HEM_W * 100:.2f}%;top:{(front[3][1] - 20 * nv[1]) / HEM_H * 100:.2f}%;"
+        f"width:{(f2[0] - f1[0]) / e[0] / HEM_W * 100:.2f}%;transform:rotate({deg}deg)"
+    )
+    fp, cp, bp, pp = _hem_poly(front), _hem_poly(cover), _hem_poly(_hem_offset(HEM_SIL, -1.5)), _hem_poly(HEM_BG)
+    return (
+        f'<div class="hem" id="hem" tabindex="0" role="button" aria-pressed="false" '
+        f'aria-label="밑단 접기. 접으면 안쪽 셀비지 라인과 블루 X가 보인다" style="{style}">'
+        f'<span class="hem-cast" aria-hidden="true"><i style="clip-path:{fp}"></i></span>'
+        f'<span class="hem-under" aria-hidden="true">'
+        f'<span class="hem-cover" style="clip-path:{cp}"><i style="transform:{_hem_tex((1098, -233), 1.6)}"></i><em></em></span>'
+        f'<span class="hem-bg" style="clip-path:{pp}"><i style="transform:translate({80 / HEM_W * 100:.2f}%,{-20 / HEM_H * 100:.2f}%)"></i></span>'
+        f'</span>'
+        f'<span class="hem-flap" aria-hidden="true">'
+        f'<span class="hem-face hem-front" style="clip-path:{fp}"><i style="transform:{_hem_tex((1460, -805), 1.5)}"></i><em></em><u style="{stitch}"></u></span>'
+        f'<span class="hem-face hem-back" style="clip-path:{bp}"><i></i><em></em></span>'
+        f'</span>'
+        f'</div>'
+    )
 
 
 # ---------------------------------------------------------------- panels
@@ -270,7 +399,7 @@ def chapter(c, coat_label):
     elif t == "price-map":
         vis = vis_price_map(v, coat_label, c.get("note", ""))
     else:
-        vis = vis_photo(v, n, c["title"], link=(n == 9))
+        vis = vis_photo(v, n, c["title"], link=(n == 9), overlay=hem_html() if n == 4 else "")
     w = WIDTH.get(n, 1.0)
     tone = TONE.get(n, "tile")
     if w < 1:
@@ -288,7 +417,8 @@ def chapter(c, coat_label):
         f"{figure_html(c['figure'], big, 'wm' if layout == 'wide' else 'mono')}\n"
         f"  <p class=\"ans\">{rich(c['answer'])}</p>\n"
         f"  <div class=\"meta mono\"><p><span class=\"meta-k\">LECTURE</span> {esc(c['lecture'])}</p>"
-        f"<p><span class=\"meta-k\">SOURCE</span> {esc(c['source'])}</p></div>"
+        + (f"<p class=\"lens\" id=\"lens-{n}\">{esc(c['lens'])}</p>" if c.get("lens") else "")
+        +         f"<p><span class=\"meta-k\">SOURCE</span> {esc(c['source'])}</p></div>"
     )
     if layout == "wide":
         txt = f'<div class="txt">\n  {txt}\n  </div>'
@@ -298,14 +428,14 @@ def chapter(c, coat_label):
   <p class="kick"><span class="mono">{n:02d}</span> {esc(c['step'])} <span class="kick-sep">/</span> {esc(c['title'])}</p>
   <h2 class="q" id="q-{n}">{qhtml(c['question'])}</h2>
   {txt}
-  <div class="vis vis--{t.replace('+', '-')} overlap-ok">{vis}</div>
+  <div class="vis vis--{t.replace('+', '-')}{' vis--hem' if n == 4 else ''} overlap-ok">{vis}</div>
 </article>"""
 
 
 def bridge(b, step):
     return f"""
-<aside class="panel bridge" data-beat data-w="0.7" data-step="{esc(step)}" data-lot="" data-l="ecru" data-r="paper" aria-label="연결">
-  <p class="bridge-t">{rich(b['text'])}</p>
+<aside class="panel bridge" data-beat data-w="1.0" data-step="{esc(step)}" data-lot="" data-l="ecru" data-r="ecru" aria-label="연결">
+  <p class="bridge-t">{segs(b['text'])}</p>
 </aside>"""
 
 
@@ -332,13 +462,21 @@ def intro(i, m):
 </header>"""
 
 
+# 지표 → 근거 챕터 (메인 검수 지시)
+KPI_CH = {"10억": 7, "25": 7, "7,440": 7, "80.8%": 8}
+
+
 def glance(g):
+    steps = {c["n"]: c["step"] for c in C["chapters"] if not c.get("bridge")}
     kpis = []
     for k in g["kpis"]:
         val = re.sub(r"(?<=\d)([.,])(?=\d)", r'<span class="fp">\1</span>', esc(k["value"]))
+        n = KPI_CH[k["value"]]
         kpis.append(
-            f'<li class="kpi"><p class="kpi-v mono">{val}</p>'
-            f'<p class="kpi-l mono">{esc(k["label"])}</p></li>'
+            f'<li class="kpi"><a class="kpi-a" href="#ch-{n}">'
+            f'<span class="kpi-l mono">{esc(k["label"])}</span>'
+            f'<span class="kpi-v mono">{val}</span>'
+            f'<span class="kpi-src mono">→ {n:02d} {esc(steps[n])}</span></a></li>'
         )
     return f"""
 <section class="panel glance" id="glance" data-beat data-w="1.0" data-lot="" data-l="paper" data-r="paper" aria-labelledby="gl-role">
@@ -355,7 +493,7 @@ def finale(f):
     return f"""
 <section class="finale" id="finale" data-lot="LOT S-001" data-step="생산" aria-label="대표상품 데님 초어 코트">
   <div class="fin-stage">
-    <div class="fin-fold" aria-hidden="true"><span></span><span></span></div>
+    <div class="fin-zoom" aria-hidden="true"><span class="fin-zoom-x">{X_SVG}</span></div>
     <div class="fin-coat">
       <img class="fin-img fin-front" src="{esc(f['front']['src'])}" alt="{esc(f['front']['alt'])}" width="{fw}" height="{fh}" loading="lazy" decoding="async">
       <img class="fin-img fin-back" src="{esc(f['back']['src'])}" alt="{esc(f['back']['alt'])}" width="{bw}" height="{bh}" loading="lazy" decoding="async">
@@ -363,6 +501,30 @@ def finale(f):
     <p class="fin-cap mono">{esc(f['caption'])}</p>
   </div>
 </section>"""
+
+
+def md_map(ms):
+    cells = []
+    for i, st in enumerate(ms["steps"], 1):
+        if st.get("lot"):
+            first = st["ch"][0]
+            chs = " · ".join(f"{x:02d}" for x in st["ch"])
+            cells.append(
+                f'<li class="mds-cell is-on"><a href="#ch-{first}" aria-label="{esc(st["name"])}, LOT {esc(st["lot"])}, 챕터 {chs}로 이동">'
+                f'<span class="mds-n mono">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
+                f'<span class="mds-lot mono">LOT {esc(st["lot"])} → {chs}</span></a></li>'
+            )
+        else:
+            cells.append(
+                f'<li class="mds-cell is-off"><span class="mds-n mono">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
+                '<span class="mds-lot mono">다음 단계</span></li>'
+            )
+    return f"""
+  <div class="mds">
+    <p class="mds-k mono">{esc(ms['label'])}</p>
+    <ol class="mds-cells">{''.join(cells)}</ol>
+    <p class="mds-note">{esc(ms['note'])}</p>
+  </div>"""
 
 
 def ending(e, m):
@@ -373,7 +535,7 @@ def ending(e, m):
     return f"""
 <footer class="ending" id="ending" data-l="indigo" data-r="indigo">
   <p class="end-slogan">{esc(e['slogan'])}</p>
-  <p class="end-en mono">{esc(m['slogan_en'])}</p>
+  <p class="end-en mono">{esc(m['slogan_en'])}</p>{md_map(e['md_system']) if e.get('md_system') else ''}
   <div class="end-grid">
     <div class="end-who">
       <p class="end-name">{esc(m['author'])}</p>
@@ -440,6 +602,8 @@ def build():
   <ol class="hud-proc mono" id="hud-proc">{''.join(f'<li data-step="{esc(st)}">{esc(st)}</li>' for st in C['intro']['process'])}</ol>
   <p class="hud-count mono">{X_SVG}<span id="hud-n">00</span> / {len(chs) - 1:02d}</p>
 </div>
+<button class="lens-btn mono" id="lens-btn" type="button" aria-pressed="false" aria-controls="main" title="강의 렌즈 (L)">LENS</button>
+<p class="lens-hint mono" id="lens-hint" aria-hidden="true">L · 강의 렌즈</p>
 <div class="selvedge" id="selvedge" aria-hidden="true">
   <span class="sv-rule"></span><span class="sv-rule"></span>
   <span class="sv-prog" id="sv-prog"></span>
