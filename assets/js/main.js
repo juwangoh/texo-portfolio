@@ -30,6 +30,8 @@
   var depthImg = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo > img, .photo > .photo-link > img, .photo > .hem-stage')) : []; });  // Ch4는 사진과 접기 레이어를 함께 옮김
   var depthLab = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo figcaption, .photo .ratio')) : []; });
   var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
+  // v3.2 인트로 원단 롤
+  var bolt = { roll: document.querySelector('.bolt-roll'), tex: document.querySelector('.bolt-tex'), strip: document.querySelector('.bolt-strip-in'), k: -1 };
 
   var N = panels.length;
   var mode = '';
@@ -46,6 +48,8 @@
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function ease(t) { return t * t * (3 - 2 * t); }               // smoothstep
+  // v3.2 smootherstep: 양 끝에서 속도·가속도가 모두 0(C2). 정지 구간과 이동 구간의 이음매에서 덜컥이지 않는다
+  function smoother(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
   function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function pageTop(el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; }
@@ -135,17 +139,19 @@
     });
   }
 
-  /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지(넓은 패널은 A→B 선형 이동), (.8,1] 퇴장 */
+  /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지(넓은 패널은 A→B 선형 이동), (.8,1] 퇴장
+     v3.2: 이동 구간(앞 비트 퇴장 0.2 + 다음 비트 진입 0.2)은 smootherstep 한 곡선. 정지 경계에서 속도·가속도 0으로 이어 붙고(C2),
+     가운데서 가장 빠르다. 키보드 정지 위치(정지 중앙 f=0.5, 인트로 u=0)는 정지 구간 안이라 x가 그대로다 */
   function trackX(u) {
     var i = Math.floor(u), f = u - i;
     if (i >= N) return { x: M.B[N - 1], beat: N - 1, s: 0 };
     if (i > 0 && f < 0.2) {
       var s1 = 0.5 + f / 0.4;
-      return { x: lerp(M.B[i - 1], M.A[i], ease(s1)), beat: i, s: s1 };
+      return { x: lerp(M.B[i - 1], M.A[i], smoother(s1)), beat: i, s: s1 };
     }
     if (i < N - 1 && f > 0.8) {
       var s2 = (f - 0.8) / 0.4;
-      return { x: lerp(M.B[i], M.A[i + 1], ease(s2)), beat: i, s: s2, next: i + 1 };
+      return { x: lerp(M.B[i], M.A[i + 1], smoother(s2)), beat: i, s: s2, next: i + 1 };
     }
     var lo = i > 0 ? 0.2 : 0, hi = i < N - 1 ? 0.8 : 1;
     return { x: lerp(M.A[i], M.B[i], clamp((f - lo) / (hi - lo), 0, 1)), beat: i, s: 0 };
@@ -182,6 +188,17 @@
     state.fold = k;
     hem.style.setProperty('--fold', (k / 1000).toFixed(3));
     hem.setAttribute('aria-pressed', k >= 500 ? 'true' : 'false');
+  }
+  /* v3.2 인트로 원단 롤 (45R): r 0 = 감긴 볼트 → 1 = 풀림. 트윌이 왼쪽으로 흐르고(회전), 볼트 폭 1→0.55,
+     바닥 띠가 볼트 밑에서 왼쪽 패널 끝까지 밀려 나와 화면 아래 셀비지 줄로 이어진다. transform만 */
+  function setBolt(r) {
+    if (!bolt.roll) return;
+    var k = Math.round(r * 1000);
+    if (k === bolt.k) return;
+    bolt.k = k;
+    bolt.roll.style.transform = k ? 'scaleX(' + (1 - 0.45 * r).toFixed(4) + ')' : '';
+    bolt.tex.style.transform = k ? 'translate(' + (-440 * r).toFixed(1) + 'px,0)' : '';
+    bolt.strip.style.transform = 'translate3d(' + ((1 - r) * 100).toFixed(2) + '%,0,0)';
   }
   function hemToggle(kind, val) {
     hem.classList.add('is-anim');
@@ -255,9 +272,10 @@
     setPeek(t.s === 0 && t.next === undefined && M.narrow[t.beat] && t.beat < N - 1 ? t.beat + 1 : -1);
     track.style.transform = 'translate3d(' + (-t.x).toFixed(2) + 'px,0,0)';
     for (var pi = 0; pi < N; pi++) {
-      if (tiles[pi]) setClip(pi, clamp((u - pi + 0.2) / 0.4, 0, 1));
+      if (tiles[pi]) setClip(pi, smoother(clamp((u - pi + 0.2) / 0.4, 0, 1)));  // v3.2: 선형 → smootherstep(정지 시작에서 멈칫하지 않게)
       if (depthImg[pi].length) setDepth(pi, clamp(t.x - (M.A[pi] + M.B[pi]) / 2, -400, 400));
     }
+    setBolt(smoother(clamp((u - 0.15) / 0.9, 0, 1)));  // 인트로 정지 뒤쪽(0.15~0.8)에서 풀리기 시작해 이동 구간 중간(1.05)에 끝
     if (hem) {
       var hb = panels.indexOf(hem.closest('[data-beat]'));
       setFold(ease(clamp((u - hb - 0.22) / 0.26, 0, 1)));  // 정지 앞쪽 절반에서 접힘 완료 → 키보드 정지(정지 중앙)에서는 접힌 상태(X 보임)
@@ -328,6 +346,7 @@
         depthImg.concat(depthLab).forEach(function (list) { list.forEach(function (el) { el.style.transform = ''; }); });
         state.depth = [];
         state.fold = -1; setFold(1);
+        if (bolt.roll) { bolt.roll.style.transform = ''; bolt.tex.style.transform = ''; bolt.strip.style.transform = ''; bolt.k = -1; }
       }
       setupObserver();
     }

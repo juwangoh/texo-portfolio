@@ -439,6 +439,64 @@ def bridge(b, step):
 </aside>"""
 
 
+# v3.2 인트로 원단 롤(45R 인디고 백서의 두루마리, study-2 §1A·§4). 장식이라 aria-hidden.
+# 세로로 선 데님 볼트: 인디고 트윌 + 원통 음영 + 위아래 에크루 셀비지(블루 X) + 양 끝 어두운 지관 캡.
+# 스크롤로 풀리면 트윌이 옆으로 흐르고(회전), 볼트 폭이 1→0.55, 바닥 셀비지 쪽으로 평평한 원단 띠가 왼쪽으로 나온다.
+# 움직임은 main.js(introRoll)가 transform만 바꾼다. 롤 모드·폭 1100px 이상에서만 보인다(style.css).
+BOLT_W, BOLT_H = 200, 500
+
+
+def _bolt_x(cy, ths):
+    """앞쪽 호(셀비지 띠) 위 θ 위치마다 작은 X"""
+    out = []
+    for th in ths:
+        a = math.radians(th)
+        x, y = 100 - 90 * math.cos(a), cy + 14 * math.sin(a)
+        k = 2.6
+        out.append(f'M{x - k:.1f} {y - k:.1f}L{x + k:.1f} {y + k:.1f}M{x + k:.1f} {y - k:.1f}L{x - k:.1f} {y + k:.1f}')
+    return "".join(out)
+
+
+def bolt_html():
+    tw = ('<pattern id="{id}" patternUnits="userSpaceOnUse" width="4" height="8">'
+          '<path d="M0 8L4 0M-1 2L1 -2M3 10L5 6" stroke="#5F7FA8" stroke-width="1.5" stroke-opacity=".6"/>'
+          '<path d="M1.6 8L5.6 0M-2.4 8L1.6 0" stroke="#1F2F4A" stroke-width=".7" stroke-opacity=".45"/></pattern>')
+    rings = "".join(f'<ellipse cx="100" cy="34" rx="{r}" ry="{r * 14 / 90:.2f}"/>' for r in (80, 70, 60, 50, 40, 31))
+    body = "M10 34V470A90 14 0 0 0 190 470V34Z"
+    return f"""  <div class="bolt" aria-hidden="true">
+    <div class="bolt-strip"><div class="bolt-strip-in"><svg focusable="false"><defs>{tw.format(id="tw-s")}</defs>
+      <rect width="100%" height="100%" fill="#2E4A7A"/><rect width="100%" height="100%" fill="url(#tw-s)"/>
+      <rect width="100%" height="1" fill="#A9BCD4" fill-opacity=".35"/></svg><i></i></div></div>
+    <div class="bolt-roll"><svg class="bolt-body" viewBox="0 0 {BOLT_W} {BOLT_H}" focusable="false">
+      <defs>{tw.format(id="tw-b")}
+        <clipPath id="bolt-clip"><path d="{body}"/></clipPath>
+        <linearGradient id="bolt-shade" x1="10" x2="190" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#1F2F4A" stop-opacity=".8"/><stop offset=".26" stop-color="#1F2F4A" stop-opacity=".12"/>
+          <stop offset=".4" stop-color="#A9BCD4" stop-opacity=".26"/><stop offset=".56" stop-color="#1F2F4A" stop-opacity="0"/>
+          <stop offset="1" stop-color="#1F2F4A" stop-opacity=".85"/></linearGradient>
+      </defs>
+      <g clip-path="url(#bolt-clip)">
+        <rect x="10" y="20" width="180" height="480" fill="#2E4A7A"/>
+        <g class="bolt-tex"><rect x="10" y="20" width="660" height="480" fill="url(#tw-b)"/></g>
+        <path d="M10 53A90 14 0 0 0 190 53M10 455A90 14 0 0 0 190 455" fill="none" stroke="#EDE4D3" stroke-width="8"/>
+        <path d="{_bolt_x(53, (40, 72, 104, 136))}{_bolt_x(455, (56, 88, 120))}" fill="none" stroke="#3D5AFE" stroke-width="1.3"/>
+        <rect x="10" y="20" width="180" height="480" fill="url(#bolt-shade)"/>
+      </g>
+      <g class="bolt-label"><rect x="74" y="190" width="52" height="128" fill="#EDE4D3"/>
+        <rect x="78" y="194" width="44" height="120" fill="none" stroke="#1F2F4A" stroke-width=".6" stroke-dasharray="2 2"/>
+        <text x="100" y="222" text-anchor="middle" font-family="Syncopate,sans-serif" font-weight="700" font-size="11" fill="#1F2F4A">TEXO</text>
+        <text x="100" y="250" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">LOT X-001</text>
+        <text x="100" y="262" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">13.5OZ</text>
+        <text x="100" y="274" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">SELVEDGE</text>
+        <path d="M94 290l12 12M106 290l-12 12" stroke="#3D5AFE" stroke-width="2"/></g>
+      <ellipse cx="100" cy="34" rx="90" ry="14" fill="#2E4A7A" stroke="#A9BCD4" stroke-width="1" stroke-opacity=".8"/>
+      <g fill="none" stroke="#A9BCD4" stroke-width=".7" stroke-opacity=".5">{rings}</g>
+      <ellipse cx="100" cy="34" rx="22" ry="3.6" fill="#EDE4D3"/>
+      <ellipse cx="100" cy="34.6" rx="16" ry="2.6" fill="#1F2F4A"/>
+    </svg></div>
+  </div>"""
+
+
 def intro(i, m):
     steps = []
     target = {"정보": 1, "STP": 2, "BI": 3, "시즌 맵": 5, "상품구성": 7, "가격": 8, "생산": 9}
@@ -459,6 +517,7 @@ def intro(i, m):
     <ol>{''.join(steps)}</ol>
     <p class="intro-hint mono" aria-hidden="true">{esc(i['hint'])}</p>
   </nav>
+{bolt_html()}
 </header>"""
 
 

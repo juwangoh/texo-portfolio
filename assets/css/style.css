@@ -71,6 +71,7 @@ strong { font-weight: 700; color: var(--blue); }
 /* ------------------------------------------------------------ HUD / 셀비지 */
 .hud { display: none; }
 .lens-btn, .lens-hint { display: none; }
+.bolt { display: none; }  /* v3.2 인트로 원단 롤: 가로 롤 + 폭 1100px 이상에서만 */
 
 .selvedge {
   position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: var(--sv);
@@ -260,7 +261,7 @@ strong { font-weight: 700; color: var(--blue); }
 .intro-mark { margin-top: 48px; }
 .wordmark {
   font-family: var(--wm); font-weight: 700; line-height: .9; letter-spacing: .02em;
-  font-size: min(19vw, 120px); margin-left: -.04em; color: var(--ecru);
+  font-size: min(19vw, 120px); margin-left: -.01em; color: var(--ecru);  /* v3.2: Syncopate T의 왼쪽 여백(약 .013em)을 빼면 글자 줄기가 헤드라인 기준선과 1px 안 (rules B2) */
 }
 .intro-sub { margin-top: 18px; font-size: 12px; letter-spacing: .3em; color: var(--ind4); }
 .intro-line { margin-top: 16px; font-size: 17px; line-height: 1.65; max-width: 30em; }
@@ -471,6 +472,30 @@ strong { font-weight: 700; color: var(--blue); }
   .ch--wide .meta { grid-column: 1; grid-row: 2; margin-top: 14px; padding-top: 0; align-self: end; }
   .ch--wide .meta-k { display: inline; margin-right: 6px; }
   .ch--wide .meta p + p { margin-top: 4px; }
+}
+
+/* ============================================================ v3.2 인트로 원단 롤 (45R 인디고 백서, study-2 §1A)
+   인디고 면 오른쪽에 선 데님 볼트. 워드마크가 진입점이고 볼트는 보조(트윌은 인디고 위 한 톤 밝은 면, 높이 60vh, 폭 24vh).
+   스크롤이 인트로를 떠나면 main.js가 --r 대신 transform만 바꾼다: 트윌 흐름(회전), 볼트 폭 1→0.55, 바닥 띠가 왼쪽으로 나옴.
+   과정 목록은 볼트 왼쪽 9칸까지만 쓴다. 세로·모션 줄이기·인쇄·1099px 이하에서는 숨김 */
+@media screen and (min-width: 1100px) {
+  html.is-roll .intro { --bolt-h: 60vh; --bolt-w: 24vh; }
+  html.is-roll .intro-proc { grid-column: 1 / 10; }
+  html.is-roll .bolt { display: block; position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  .bolt-roll {
+    position: absolute; right: var(--mx); bottom: var(--sv); width: var(--bolt-w); height: var(--bolt-h);
+    transform-origin: 50% 50%; will-change: transform;
+  }
+  .bolt-body { display: block; width: 100%; height: 100%; overflow: visible; }
+  .bolt-tex { will-change: transform; }
+  /* 바닥에 펼쳐지는 원단 띠: 볼트 중심 뒤에서 왼쪽 패널 끝까지. 안쪽 면이 오른쪽(볼트 밑)에서 밀려 나온다 */
+  .bolt-strip {
+    position: absolute; left: 0; bottom: var(--sv); height: 18px;
+    right: calc(var(--mx) + var(--bolt-w) / 2); overflow: hidden;
+  }
+  .bolt-strip-in { display: flex; flex-direction: column; height: 100%; transform: translate3d(100%, 0, 0); will-change: transform; }
+  .bolt-strip-in svg { display: block; flex: 1; width: 100%; }
+  .bolt-strip-in i { display: block; height: 3px; background: var(--ecru); }
 }
 
 /* ============================================================ 가로 롤 (JS + 데스크톱 + 모션 허용) */

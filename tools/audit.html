@@ -111,10 +111,34 @@ function audit(win, doc) {
       });
     }
   });
+  // v3.2: 왼쪽 기준선(B2). 현재 비트 패널의 라벨·헤드라인 글자 시작 x (Range = 글자 상자, 요소 상자 아님)
+  var bl = null;
+  if (/^\d+$/.test(bq)) {
+    var bp = doc.querySelectorAll('[data-beat]')[+bq];
+    bl = ['.intro-by', '.intro-q', '.wordmark', '.intro-line', '.gl-label', '.gl-role', '.kick', '.q', '.fig-v', '.bridge-t'].map(function (s) {
+      var e = bp && bp.querySelector(s); if (!e) return null;
+      var rg = doc.createRange(); rg.selectNodeContents(e); var rr = rg.getClientRects()[0];
+      return rr ? [s, Math.round(rr.left * 10) / 10, Math.round(rr.top), Math.round(rr.bottom), Math.round(rr.right)] : null;
+    }).filter(Boolean);
+  }
+  // v3.2: 인트로 원단 롤(.bolt)이 보이면 인트로 글·과정 목록·HUD 글자와 겹치는지(bolt-overlap)
+  var bolt = doc.querySelector('.bolt-body');
+  if (bolt && getComputedStyle(doc.querySelector('.bolt')).display !== 'none') {
+    var br = bolt.getBoundingClientRect();
+    if (br.width && br.right > 0 && br.left < vw) {
+      var bx0 = br.left - 16, bx1 = br.right + 16;
+      [].forEach.call(doc.querySelectorAll('.intro p, .intro h1, .intro li, .intro-hint, #hud-lot, #lens-btn, .hud-count, .hud-slogan'), function (e) {
+        var r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).opacity === '0') return;
+        var x0 = r.left, x1 = r.right;
+        if (e.tagName === 'P' || e.tagName === 'H1') { var rg = doc.createRange(); rg.selectNodeContents(e); var gr = rg.getBoundingClientRect(); x0 = gr.left; x1 = gr.right; }
+        if (x1 > bx0 && x0 < bx1 && r.bottom > br.top - 16 && r.top < br.bottom + 16) probs.push(['bolt', 'bolt-overlap', (e.id || e.className || e.tagName).toString().slice(0, 14), e.textContent.trim().slice(0, 16), Math.round(x1), Math.round(br.left)]);
+      });
+    }
+  }
   var res = win.performance.getEntriesByType('resource').filter(function (e) { return /jsdelivr|gstatic|googleapis/.test(e.name); })
     .map(function (e) { return [e.name.split('/').pop().slice(0, 48), e.transferSize, e.encodedBodySize]; });
   var hemEl = doc.getElementById('hem');
-  var out = { hem: hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
+  var out = { bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
   document.getElementById('out').textContent = JSON.stringify(out);
   document.title = 'done';
 }
