@@ -126,10 +126,13 @@ ok(len(set(stems)) == 17 and all(f'data-full="assets/img/boards/{s}.webp"' in HT
    and all(CONTENT["board_labels"][s] in visible_all for s in stems),
    f"원본 장표 17장 썸네일 + 라이트박스 원본 (찾음 {len(set(stems))})")
 ok('<dialog class="lb" id="lb"' in HTML and "showModal" in JS and "lbShow(lbAt - 1)" in JS and "lbShow(lbAt + 1)" in JS, "라이트박스 dialog (Esc는 dialog 기본, 이전/다음)")
-ok(HTML.count('class="panel act"') == 2, "막 표지 정확히 2장")
+nacts = len(CONTENT.get("acts", []))
+ok(nacts == 3 and HTML.count('class="panel act"') == nacts and all((ROOT / a["img"]).exists() for a in CONTENT["acts"]),
+   f"막 표지 {nacts}장(v6 4막 구조: 02 브랜드 기획 · 03 상품 기획 · 04 생산, 블루 면은 막 표지만)")
+ok('id="unroll"' not in HTML and "unroll" not in JS and ".unroll" not in CSS and "lkx" not in JS, "v6 셀비지 두루마리 · 보조 연결 삭제")
 ok('id="sim"' in HTML and HTML.count('type="range"') == 3 and all(f'id="sim-o-{k}"' in HTML for k in ("tag", "full", "sale", "carry", "gm")), "MD 시뮬레이터 슬라이더 3 · 출력 5")
 ok(len(re.findall(r'data-beat[^>]*', HTML)) == len([m for m in re.finditer(r'<(?:article|section|header|aside)[^>]*\sid="[^"]+"[^>]*data-beat', HTML)]), "모든 비트에 #id (딥 링크)")
-ok('id="unroll"' in HTML and 'id="lk45"' in HTML and "data-weave" in HTML, "두루마리 · 짜임 · Ch4→Ch5 연결 레이어")
+ok('id="lk45"' in HTML and "clipPath = 'path(" not in JS, "Ch4→Ch5 연결 레이어(v6: 짜임 clip-path 삭제)")
 ok(CONTENT["ending"].get("pdf_note", "x") in flat, "엔딩 PDF 정지 캡처 한 줄")
 
 # 2. serif

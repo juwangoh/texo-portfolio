@@ -847,11 +847,17 @@ def glance(g):
             f'<span class="kpi-v num">{val}</span>'
             f'<span class="kpi-src num">→ {n:02d} {esc(steps[n])}</span></a></li>'
         )
+    # v6 브랜드 개요 표: glance.facts {k, v} 5칸(헤어라인 표, 머리 행 = 항목, 아래 행 = 내용)
+    fs = g.get("facts") or []
+    ths = "".join('<th scope="col">' + esc(x["k"]) + "</th>" for x in fs)
+    tds = "".join('<td data-k="' + esc(x["k"]) + '">' + esc(x["v"]) + "</td>" for x in fs)   # data-k: 모바일에서 항목명을 칸 앞에
+    facts = f'<table class="tb gl-facts"><thead><tr>{ths}</tr></thead><tbody><tr>{tds}</tr></tbody></table>' if fs else ""
     return f"""
 <section class="panel glance" id="glance" data-beat data-w="1.0" data-lot="" data-l="paper" data-r="paper" aria-labelledby="gl-role">
   {bands('00 ' + g['label'], LOTS)}
   <h2 class="gl-role" id="gl-role">{esc(g['role'])}</h2>
-  <div class="gl-scope"><p>{esc(g['scope'])}</p>{f'<p class="gl-cat">{esc(C["meta"]["category"])}</p>' if C["meta"].get("category") else ''}</div>
+  <div class="gl-scope"><p>{esc(g['scope'])}</p>{f'<p class="gl-cat">{esc(C["meta"]["category"])}</p>' if C["meta"].get("category") and not g.get("facts") else ''}</div>
+  {facts}
   <ul class="gl-kpis">{''.join(kpis)}</ul>
 </section>"""
 
@@ -949,16 +955,7 @@ def ending(e, m):
 </footer>"""
 
 
-# v5 1-5 두루마리: 다음 패널의 앞쪽 가장자리에 말린 원단 롤(겉면 인디고 트윌 + 원기둥 음영). 전환 구간에서만 보임(main.js)
-UNROLL = (
-    '<div class="unroll" id="unroll" aria-hidden="true"><i class="ur-tex"></i>'
-    '<svg class="ur-sh" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false"><defs>'
-    '<linearGradient id="ur-g" x1="0" x2="1" y1="0" y2="0">'
-    '<stop offset="0" stop-color="#1F2F4A" stop-opacity=".85"/><stop offset=".18" stop-color="#1F2F4A" stop-opacity=".25"/>'
-    '<stop offset=".36" stop-color="#A9BCD4" stop-opacity=".34"/><stop offset=".5" stop-color="#A9BCD4" stop-opacity="0"/>'
-    '<stop offset=".86" stop-color="#1F2F4A" stop-opacity=".45"/><stop offset="1" stop-color="#1F2F4A" stop-opacity=".9"/>'
-    '</linearGradient></defs><rect width="100" height="100" fill="url(#ur-g)"/></svg><b class="ur-lip"></b></div>'
-)
+# v6: 셀비지 두루마리(UNROLL) 삭제(사용자 지시)
 
 # v5 §5 Ch4 → Ch5 연결: 밑단으로 다가감 → 바지가 접혀 글라신 봉투로 → 인디고 폴더 덮개가 rotate3d로 열리며 Ch5
 LK45 = (
@@ -968,7 +965,6 @@ LK45 = (
     '<i class="lk-env"><em></em></i>'
     f'<div class="lk-lid"><i class="lk-lid-x">{X_SVG}</i><em></em></div>'
     '</div>'
-    '<div class="lkx" id="lkx" aria-hidden="true"><i class="lkx-a"></i><i class="lkx-b"></i></div>'
 )
 
 
@@ -1059,7 +1055,6 @@ def build():
   <div class="stage" id="stage">
     <div class="track" id="track">{''.join(panels)}
     </div>
-    {UNROLL}
     {LK45}
   </div>
 </section>

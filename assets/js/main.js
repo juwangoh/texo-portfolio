@@ -32,12 +32,13 @@
   var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
   var stage = document.getElementById('stage');
   // v5 두루마리 · 짜임 마스크 · 연결(§5)
-  var unroll = document.getElementById('unroll');
-  var urTex = unroll && unroll.querySelector('.ur-tex');
-  var weaves = panels.map(function (p) { return p.querySelector('[data-weave]'); });
   function beatId(id) { var el = document.getElementById(id); return el ? panels.indexOf(el) : -1; }
 
   var N = panels.length;
+  /* v6 매끄러운 이동(docs/study-4-apple-scroll.md):
+     - EDGE: 비트 앞뒤 이동 구간 비율. 0.2 → 0.3 (화면 한 폭을 0.4비트(48vh)에 옮기던 것을 0.6비트(72vh)로. 측정: 휠 한 칸에 트랙이 한 프레임 671~1167px 점프)
+     - LERP: 트랙 위치를 스크롤 목표로 프레임마다 12%씩 따라감(관성). 0.5px 안이면 멈춤. 탭이 숨었거나 큰 점프(1.5비트 넘게)면 바로 맞춤 */
+  var EDGE = 0.3, LERP = 0.12;
   // v5.1 비트 길이(data-len, 기본 1): 스크롤 y ↔ 진행도 u(0..N). 긴 비트는 같은 u 구간에 더 많은 스크롤을 쓴다
   var LEN = panels.map(function (p) { return +(p.getAttribute('data-len') || 1); }), CUM = [0];
   LEN.forEach(function (l, i) { CUM.push(CUM[i] + l); });
@@ -152,7 +153,6 @@
       M.narrow.push(w < M.vw - 1);
     });
     M.dmax = clamp(M.vw * 0.09, 80, 150);
-    if (unroll) unroll.style.width = M.dmax + 'px';
     measureLinks();
     M.finTop = pageTop(finaleEl);
     M.finS = Math.max(1, finaleEl.offsetHeight - M.vh);
@@ -170,42 +170,26 @@
   /* 진행도 u(0..N) → track x. 비트 i: [0,.2) 진입, [.2,.8] 정지(넓은 패널은 A→B 선형 이동), (.8,1] 퇴장
      v3.2: 이동 구간(앞 비트 퇴장 0.2 + 다음 비트 진입 0.2)은 smootherstep 한 곡선. 정지 경계에서 속도·가속도 0으로 이어 붙고(C2),
      가운데서 가장 빠르다. 키보드 정지 위치(정지 중앙 f=0.5, 인트로 u=0)는 정지 구간 안이라 x가 그대로다 */
+  // v6: 연결 장면 비트(Ch4, 사이 막 표지)는 덮인 동안 트랙을 멈췄다가 가운데에서 다음 비트로 건너뜀
+  function frozen(i) { return i >= 0 && (i === LK.i45 || i === LK.ic); }
   function trackX(u) {
     var i = Math.floor(u), f = u - i;
     if (i >= N) return { x: M.B[N - 1], beat: N - 1, s: 0 };
-    if (i > 0 && f < 0.2) {
-      var s1 = 0.5 + f / 0.4;
+    if (i > 0 && f < EDGE && frozen(i - 1)) return { x: M.A[i], beat: i, s: 0.5 + f / (2 * EDGE) };
+    if (i > 0 && f < EDGE) {
+      var s1 = 0.5 + f / (2 * EDGE);
       return { x: lerp(M.B[i - 1], M.A[i], smoother(s1)), beat: i, s: s1 };
     }
-    if (i < N - 1 && f > 0.8) {
-      var s2 = (f - 0.8) / 0.4;
-      if (i === LK.i45) return { x: M.B[i], beat: i, s: s2, next: i + 1 };   // v5 §5 Ch4 → Ch5: 화면이 덮이는 동안 트랙은 멈췄다가
+    if (i < N - 1 && f > 1 - EDGE) {
+      var s2 = (f - (1 - EDGE)) / (2 * EDGE);
+      if (frozen(i)) return { x: M.B[i], beat: i, s: s2, next: i + 1 };
       return { x: lerp(M.B[i], M.A[i + 1], smoother(s2)), beat: i, s: s2, next: i + 1 };
     }
-    if (i > 0 && f < 0.2 && i - 1 === LK.i45) return { x: M.A[i], beat: i, s: 0.5 + f / 0.4 };  // 가운데(종이 면이 덮은 뒤)에서 Ch5로 건너뜀
-    var lo = i > 0 ? 0.2 : 0, hi = i < N - 1 ? 0.8 : 1;
+    var lo = i > 0 ? EDGE : 0, hi = i < N - 1 ? 1 - EDGE : 1;
     return { x: lerp(M.A[i], M.B[i], clamp((f - lo) / (hi - lo), 0, 1)), beat: i, s: 0 };
   }
 
-  /* v3 마스크 리빌: 타일이 진입 구간(앞 비트 퇴장 20% + 이 비트 진입 20%)에서 왼→오 inset 해제.
-     사진 블리드가 잘리지 않게 위아래는 음수 inset */
-  function setClip(i, r) {
-    var el = tiles[i]; if (!el) return;
-    var k = Math.round(r * 1000);
-    if (state.clip[i] === k) return;
-    state.clip[i] = k;
-    el.style.clipPath = k >= 1000 ? '' : 'inset(-25% ' + ((1 - r) * 100).toFixed(2) + '% -25% 0)';
-  }
-  /* v3 깊이 레이어: 트랙 이동량 d(정지 중앙 기준)에 대해 사진 0.92배, 라벨 1.06배 속도. 최대 24px */
-  function setDepth(i, d) {
-    if (!depthImg[i].length) return;
-    var k = Math.round(d);
-    if (state.depth[i] === k) return;
-    state.depth[i] = k;
-    var a = clamp(0.08 * d, -24, 24), b = clamp(-0.06 * d, -24, 24);
-    depthImg[i].forEach(function (el) { el.style.transform = k ? 'translate3d(' + a.toFixed(1) + 'px,0,0)' : ''; });
-    depthLab[i].forEach(function (el) { el.style.transform = k ? 'translate3d(' + b.toFixed(1) + 'px,0,0)' : ''; });
-  }
+  /* v6: v3 마스크 리빌(setClip) · 깊이 시차(setDepth)는 삭제. 스크럽은 Ch4 → Ch5와 09.2 읽기만 */
   /* v3.1 Ch4 밑단 접기: 정지 구간 진행도 0→1 = 펴진 밑단이 커프 아래 가장자리를 축으로 0→180deg 접힘(--fold).
      hover·focus·탭이면 반대 상태로 토글 */
   function setFold(p) {
@@ -246,7 +230,10 @@
 
   function reveal(i) {
     var p = panels[i];
-    if (p && !p.classList.contains('is-in')) p.classList.add('is-in');
+    if (p && !p.classList.contains('is-in')) {
+      p.classList.add('is-in');
+      if (mode === 'roll' && hem && p.contains(hem)) playOnce(900, function (k) { state.foldT = k; state.fold = -1; setFold(k); });
+    }
     // 다음 두 패널 이미지 미리 로드
     for (var k = i + 1; k <= i + 2 && k < N; k++) {
       panels[k].querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; });
@@ -274,12 +261,10 @@
   /* ============================================================ v5 원단 모먼트 · 연결 (docs/PLAN-v5.md 1-5 · 1-6 · §5)
      모두 스크롤 진행도의 함수(되감기 가능), 전환 구간(정지와 정지 사이)에서만 그린다. 정지 중에는 아무것도 없음.
      롤 모드에서만 돈다(reduced-motion · 인쇄 · 세로는 flow 모드라 꺼짐). transform · opacity · clip-path만 바꾼다 */
-  var LK = { i45: -1, i56: -1, iL9: -1, on: '' };
+  var LK = { i45: -1, ic: -1, i5: -1, on: '' };   // v6: 스크럽 연결은 Ch4 → Ch5 하나만(5→6 스와치 · 레이저→9는 삭제)
   var lk45 = document.getElementById('lk45');
-  var lkx = document.getElementById('lkx');
   var L45 = lk45 ? { bd: lk45.querySelector('.lk-bd'), p: lk45.querySelector('.lk-p'), p1: lk45.querySelector('.lk-p1'), p2: lk45.querySelector('.lk-p2'),
     sh: lk45.querySelector('.lk-p2 em'), env: lk45.querySelector('.lk-env'), lid: lk45.querySelector('.lk-lid'), lidSh: lk45.querySelector('.lk-lid em') } : null;
-  var LX = lkx ? { a: lkx.querySelector('.lkx-a'), b: lkx.querySelector('.lkx-b'), hidden: null, key: '' } : null;
   var G = {};   // 측정한 좌표 (트랙 좌표계: 화면 x = 값 - 트랙 x)
 
   // 트랙(스테이지) 안 좌표. transform은 무시(offset 기준)
@@ -293,79 +278,53 @@
   function lerpR(a, b, k) { return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), w: lerp(a.w, b.w, k), h: lerp(a.h, b.h, k) }; }
 
   function measureLinks() {
-    LK.i45 = -1; LK.i56 = -1; LK.iL9 = -1;
+    LK.i45 = -1; LK.ic = -1; LK.i5 = -1;
     if (mode !== 'roll') return;
-    var b4 = beatId('ch-4'), b5 = beatId('ch-5'), b6 = beatId('ch-6'), bl = beatId('laser'), b9 = beatId('ch-9');
-    var img4 = document.querySelector('#ch-4 .hem-stage img'), img5 = document.querySelector('#ch-5 .photo img'),
-        img6 = document.querySelector('#ch-6 .photo img'), imgL = document.querySelector('#laser .lz-img img'), img9 = document.querySelector('#ch-9 .photo img');
-    if (L45 && b4 >= 0 && b5 === b4 + 1 && img4 && img5 && img5.offsetWidth) {
-      LK.i45 = b4;
+    var b4 = beatId('ch-4'), b5 = beatId('ch-5');
+    var img4 = document.querySelector('#ch-4 .hem-stage img'), img5 = document.querySelector('#ch-5 .photo img');
+    [img4, img5].forEach(function (im) { if (im && im.loading === 'lazy') im.loading = 'eager'; });   // 장면 이미지는 처음부터 받음(크기 0이면 장면이 꺼짐)
+    // v6: Ch4와 Ch5 사이에 막 표지(03 상품 기획)가 있으면 장면을 둘로 나눔: 밑단 → 봉투 → 폴더가 닫힘 / 막 표지 / 닫힌 폴더가 열리며 Ch5
+    var gap = b5 - b4, mid = gap === 2 && panels[b4 + 1].classList.contains('act');
+    if (L45 && b4 >= 0 && (gap === 1 || mid) && img4 && img5 && img5.offsetWidth) {
+      LK.i45 = b4; LK.ic = mid ? b4 + 1 : -1; LK.i5 = b5;
       G.p4 = offIn(img4); G.i5 = offIn(img5);
       G.env = sub(G.i5, 0.764, 0.315, 0.96, 0.93);   // ch5-inside-out.webp 안 글라신 봉투
       L45.p.style.width = G.p4.w + 'px'; L45.p.style.height = G.p4.h + 'px';
     }
-    if (LX && b6 === b5 + 1 && img5 && img6 && img6.offsetWidth) {
-      LK.i56 = b5; G.sw = sub(offIn(img5), 0.343, 0.62, 0.418, 0.84); G.i6 = offIn(img6);   // 패키지 카드 위 스와치 사각형
-    }
-    if (LX && bl >= 0 && b9 === bl + 1 && imgL && img9 && img9.offsetWidth) {
-      LK.iL9 = bl; G.iL = offIn(imgL); G.i9 = offIn(img9);
-      G.box = (imgL.parentNode.getAttribute('data-box') || '0,0,1,1').split(',').map(Number);
-    }
   }
 
-  // 전환 진행도 s(0..1): 비트 i 정지 끝(i+0.8) → 비트 i+1 정지 시작(i+1.2)
-  function transS(u, i) { return clamp((u - i - 0.8) / 0.4, 0, 1); }
+  // 전환 진행도 s(0..1): 비트 i 정지 끝(i+1−EDGE) → 비트 i+1 정지 시작(i+1+EDGE)
+  function transS(u, i) { return clamp((u - i - (1 - EDGE)) / (2 * EDGE), 0, 1); }
 
+  /* v6: 스크롤에 묶인(스크럽) 장면은 Ch4 → Ch5 하나만. 셀비지 롤 삭제, 짜임은 시간 기반(playOnce) */
   function fabric(u, t) {
-    var vw = M.vw, vh = M.vh;
-    // ---- 1-5 두루마리: 들어오는 패널의 앞쪽 가장자리에 말린 롤, 풀리며 지름이 0으로
     var pi = t.next !== undefined ? t.beat : (t.s ? t.beat - 1 : -1);
-    var s = pi >= 0 ? transS(u, pi) : 0;
-    var linked = pi === LK.i45 || pi === LK.i56 || pi === LK.iL9;
-    if (unroll) {
-      if (pi >= 0 && s > 0 && s < 1 && !linked) {
-        var edge = panels[pi + 1].offsetLeft - t.x;
-        var D = M.dmax * (1 - smoother(s));
-        unroll.style.visibility = D > 2 ? 'visible' : 'hidden';
-        unroll.style.transform = 'translate3d(' + edge.toFixed(1) + 'px,0,0) scaleX(' + (D / M.dmax).toFixed(4) + ')';
-        urTex.style.transform = 'translate3d(' + ((edge * 0.35) % 12).toFixed(1) + 'px,0,0)';
-      } else if (unroll.style.visibility !== 'hidden') unroll.style.visibility = 'hidden';
-    }
-    // ---- 1-6 짜임 마스크: 들어오는 전환의 뒤쪽 70%에서 경사(세로 띠) → 위사(가로 띠). 정지 시작에서 끝남
-    for (var j = 0; j < N; j++) if (weaves[j]) weave(weaves[j], j > 0 ? clamp((transS(u, j - 1) - 0.3) / 0.7, 0, 1) : 1);
-    // ---- §5 연결
-    link45(pi === LK.i45 ? s : 0);
-    if (pi >= 0 && pi === LK.i56) linkX('56', s, t.x); else if (pi >= 0 && pi === LK.iL9) linkX('L9', s, t.x); else linkX('', 0, 0);
+    var s = pi >= 0 ? transS(u, pi) : 0, K = 0.64;   // K: 폴더 덮개가 닫힌 순간(장면을 나누는 지점)
+    if (pi < 0 || LK.i45 < 0) link45(0);
+    else if (LK.ic < 0) link45(pi === LK.i45 ? s : 0);
+    else if (pi === LK.i45) link45(s < 0.82 ? K * s / 0.82 : K, s < 0.82 ? 1 : 1 - (s - 0.82) / 0.18);        // 앞 장면 → 막 표지로 녹아듦
+    else if (pi === LK.ic) link45(s < 0.18 ? K : K + (1 - K) * (s - 0.18) / 0.82, s < 0.18 ? s / 0.18 : 1);   // 닫힌 폴더가 다시 떠서 열림
+    else link45(0);
+  }
+  // 시간 기반 한 번 재생(rAF, ease-out). 스크롤과 무관하게 dur ms 동안 fn(0..1)
+  function playOnce(dur, fn) {
+    var t0 = 0;
+    function step(t) { if (!t0) t0 = t; var k = clamp((t - t0) / dur, 0, 1); fn(easeOut(k)); if (k < 1) window.requestAnimationFrame(step); }
+    window.requestAnimationFrame(step);
   }
 
-  function weave(el, p) {
-    var k = Math.round(p * 500);
-    if (el._wk === k) return;
-    el._wk = k;
-    if (k >= 500) { el.style.clipPath = ''; return; }
-    var W = el.offsetWidth, H = el.offsetHeight, NW = 14, NH = clamp(Math.round(14 * H / W), 8, 16);
-    var cw = W / NW, rh = H / NH, a = clamp(p / 0.6, 0, 1), b = clamp((p - 0.35) / 0.65, 0, 1), d = '';
-    for (var i = 0; i < NW; i++) {   // 경사: 위에서 아래로, 왼쪽 띠부터
-      var hh = H * smoother(clamp(a * 1.7 - (i / NW) * 0.7, 0, 1));
-      if (hh > 0.5) d += 'M' + (i * cw + cw * 0.2).toFixed(1) + ' 0h' + (cw * 0.6).toFixed(1) + 'v' + hh.toFixed(1) + 'h' + (-cw * 0.6).toFixed(1) + 'Z';
-    }
-    for (var r = 0; r < NH; r++) {   // 위사: 북이 오가듯 짝수 줄은 왼쪽에서, 홀수 줄은 오른쪽에서
-      var ww = W * smoother(clamp(b * 1.7 - (r / NH) * 0.7, 0, 1));
-      if (ww < 0.5) continue;
-      var x0 = r % 2 ? W - ww : 0;
-      d += 'M' + x0.toFixed(1) + ' ' + (r * rh).toFixed(1) + 'h' + ww.toFixed(1) + 'v' + (rh + 0.5).toFixed(1) + 'h' + (-ww).toFixed(1) + 'Z';
-    }
-    el.style.clipPath = d ? 'path("' + d + '")' : 'inset(0 0 100% 0)';
-  }
+  /* v6: 짜임 마스크(clip-path path)는 삭제. 프레임마다 리페인트(측정: Ch3 → Ch4 페인트 195회, 216ms 프레임)라 transform · opacity 등장으로 대체 */
+
 
   /* Ch4 → Ch5: 0–.3 밑단으로 다가감(종이 면이 Ch4를 덮음) · .18–.34 바지 한 폭만 남김 · .32–.5 반으로 접힘
      · .42–.62 글라신 봉투로 들어가 Ch5 사진 속 봉투 자리로 · .5–.64 바닥이 닫힌 인디고 폴더로 · .64–1 덮개가 rotate3d로 열리며 Ch5 */
-  function link45(s) {
+  function link45(s, op) {
     if (!L45) return;
-    var on = s > 0 && s < 1 && LK.i45 >= 0;
+    var on = s > 0 && s < 1 && LK.i45 >= 0 && op !== 0;
     if (!on) { if (lk45.style.visibility !== 'hidden') lk45.style.visibility = 'hidden'; return; }
     lk45.style.visibility = 'visible';
-    var vw = M.vw, vh = M.vh, P = at(G.p4, M.B[LK.i45]), E = at(G.env, M.A[LK.i45 + 1]);
+    lk45.style.opacity = op === undefined ? '' : op.toFixed(3);
+    var vw = M.vw, vh = M.vh, P = at(G.p4, M.B[LK.i45]), E = at(G.env, M.A[LK.i5]);
     var W = P.w, H = P.h, ch = H * 0.9, cw = Math.min(W * 0.4, ch * (E.w / E.h) / 2 * 1.08);
     var C = { x: W * 0.52, y: H * 0.5 };
     var Z1 = vh * 0.86 / ch;
@@ -407,58 +366,8 @@
     L45.p.style.opacity = kx.toFixed(3);
   }
 
-  /* 공유 요소 연결: 앞 장의 작은 조각이 다음 장의 사진 자리로 옮겨 가며 커짐 (Ch5 스와치 → Ch6, 레이저 엉겅퀴 → Ch9 코트 전체) */
-  function linkX(key, s, x) {
-    if (!LX) return;
-    var on = key && s > 0 && s < 1;
-    if (!on) {
-      if (LX.key) { lkx.style.visibility = 'hidden'; if (LX.hidden) LX.hidden.style.visibility = ''; LX.hidden = null; LX.key = ''; }
-      return;
-    }
-    var i = key === '56' ? LK.i56 : LK.iL9, k = smoother(s), r0, r1, dst;
-    if (LX.key !== key) {
-      if (LX.hidden) LX.hidden.style.visibility = '';
-      LX.key = key;
-      dst = key === '56' ? document.querySelector('#ch-6 .photo img') : document.querySelector('#ch-9 .photo img');
-      LX.hidden = dst; dst.style.visibility = 'hidden';
-      var a = LX.a.style, b = LX.b.style;
-      if (key === '56') {
-        var src5 = document.querySelector('#ch-5 .photo img').currentSrc;
-        a.backgroundImage = 'url("' + src5 + '")';
-        a.width = (100 / 0.075).toFixed(2) + '%'; a.height = (100 / 0.22).toFixed(2) + '%';
-        a.left = (-0.343 / 0.075 * 100).toFixed(2) + '%'; a.top = (-0.62 / 0.22 * 100).toFixed(2) + '%';
-        b.backgroundImage = 'url("' + dst.currentSrc + '")'; b.display = '';
-      } else {
-        a.backgroundImage = 'url("' + dst.currentSrc + '")';
-        a.width = a.height = '100%'; a.left = a.top = '0';
-        b.display = 'none';
-      }
-    }
-    var x0 = M.B[i], x1 = M.A[i + 1], box = G.box;
-    if (key === '56') {
-      r0 = at(G.sw, x0); r1 = at(G.i6, x1);
-      var R = lerpR(r0, r1, k);
-      LX.b.style.opacity = smoother(clamp((s - 0.3) / 0.45, 0, 1)).toFixed(3);
-      lkx.style.clipPath = '';
-      place(R, r1);
-    } else {
-      var src = at(G.iL, x0), bw = box[2] - box[0], bh = box[3] - box[1];
-      r0 = { x: src.x - box[0] * src.w / bw, y: src.y - box[1] * src.h / bh, w: src.w / bw, h: src.h / bh };
-      r1 = at(G.i9, x1);
-      var Rc = lerpR(r0, r1, k), kc = 1 - smoother(clamp(s / 0.65, 0, 1));
-      lkx.style.clipPath = 'inset(' + (box[1] * kc * 100).toFixed(2) + '% ' + ((1 - box[2]) * kc * 100).toFixed(2) + '% ' + ((1 - box[3]) * kc * 100).toFixed(2) + '% ' + (box[0] * kc * 100).toFixed(2) + '%)';
-      place(Rc, r1);
-    }
-    lkx.style.visibility = 'visible';
-  }
-  function place(R, base) {   // 상자는 도착 크기로 두고 transform으로만 옮기고 줄임
-    lkx.style.width = base.w + 'px'; lkx.style.height = base.h + 'px';
-    lkx.style.transform = 'translate3d(' + R.x.toFixed(1) + 'px,' + R.y.toFixed(1) + 'px,0) scale(' + (R.w / base.w).toFixed(4) + ',' + (R.h / base.h).toFixed(4) + ')';
-  }
   function fabricOff() {
-    if (unroll) unroll.style.visibility = 'hidden';
-    weaves.forEach(function (el) { if (el) { el.style.clipPath = ''; el._wk = -1; } });
-    link45(0); linkX('', 0, 0);
+    link45(0);
   }
 
   /* ---------------------------------------------------------- 프레임 갱신 */
@@ -479,32 +388,41 @@
     svProg.style.transform = 'scaleX(' + docP.toFixed(4) + ')';
 
     if (stage.scrollLeft) stage.scrollLeft = 0;   // 앵커 · 포커스 이동이 숨은 가로 스크롤을 만들면 되돌림
-    var u = uOf(y);
+    var uT = uOf(y), now = performance.now(), dt = state.lastT ? Math.min(64, now - state.lastT) : 16.7;
+    state.lastT = now;
+    if (state.u === undefined || state.snap || document.hidden || Math.abs(uT - state.u) > 1.5) { state.u = uT; state.snap = false; }
+    else state.u += (uT - state.u) * (1 - Math.pow(1 - LERP, dt / 16.667));
+    var moving = Math.abs(uT - state.u) * M.vw >= 0.5;
+    if (!moving) state.u = uT;
+    var u = state.u;
+    if (moving) { state.ticking = true; window.requestAnimationFrame(update); }
+    setMoving(moving);
     var t = trackX(u);
-    if (WS >= 0) setSheet(clamp((u - WS - 0.2) / 0.6, 0, 1));
+    if (WS >= 0) setSheet(clamp((u - WS - EDGE) / (1 - 2 * EDGE), 0, 1));   // v6 두 번째 스크럽 장면: 지시서 읽기
     setPeek(t.s === 0 && t.next === undefined && M.narrow[t.beat] && t.beat < N - 1 ? t.beat + 1 : -1);
     track.style.transform = 'translate3d(' + (-t.x).toFixed(2) + 'px,0,0)';
-    for (var pi = 0; pi < N; pi++) {
-      if (tiles[pi]) setClip(pi, pi === LK.i45 + 1 ? 1 : smoother(clamp((u - pi + 0.2) / 0.4, 0, 1)));  // v3.2: 선형 → smootherstep(정지 시작에서 멈칫하지 않게)
-      if (depthImg[pi].length) setDepth(pi, clamp(t.x - (M.A[pi] + M.B[pi]) / 2, -400, 400));
-    }
+    // v6: 타일 마스크 리빌 · 깊이 시차(스크럽)는 뺐다. 한 번에 하나만 움직이게(트랙 이동만)
     fabric(u, t);
-    if (hem) {
-      var hb = panels.indexOf(hem.closest('[data-beat]'));
-      setFold(ease(clamp((u - hb - 0.22) / 0.26, 0, 1)));  // 정지 앞쪽 절반에서 접힘 완료 → 키보드 정지(정지 중앙)에서는 접힌 상태(X 보임)
-    }
+    if (hem) setFold(state.foldT || 0);   // v6: 밑단 접기는 시간 기반(Ch4 등장 때 0.9s 한 번)
 
     // 현재 비트: 전환 중이면 절반 넘은 쪽
     var cur = t.next !== undefined ? (t.s >= 0.5 ? t.next : t.beat) : (t.s && t.s < 0.5 ? t.beat - 1 : t.beat);
     cur = clamp(cur, 0, N - 1);
-    reveal(cur);
-    if (t.next !== undefined && t.s > 0.3) reveal(t.next);
+    // v6 애플식 등장: 패널 왼쪽 끝이 화면 70% 선을 넘으면 is-in 한 번(이후 0.7s 시간 기반 재생). Ch4 → Ch5 장면 중에는 Ch5 글을 멈춰 둠
+    for (var ri = Math.max(0, t.beat - 1); ri <= Math.min(N - 1, t.beat + 1); ri++) {
+      if (panels[ri].classList.contains('is-in')) continue;
+      if (LK.i45 >= 0 && (ri === LK.i5 || ri === LK.ic) && u < ri + EDGE * (ri === LK.ic ? 0.7 : 0.9)) continue;   // 장면이 덮는 동안은 등장 보류
+      if (M.A[ri] - t.x < M.vw * 0.7) reveal(ri);
+    }
     if (cur >= N - 3) Finale.preload();               // Ch8부터 피날레 미리 로드
     // v5.1 앞뒤 두 비트 이미지를 미리 받음: 가로 트랙은 잘린(clip) 영역이라 지연 로드가 화면에 들어온 뒤에야 시작돼 전환 중 빈 타일이 보였다
     for (var pre = Math.max(0, cur - 1); pre <= Math.min(N - 1, cur + 2); pre++) {
       if (state['pre' + pre]) continue;
       state['pre' + pre] = true;
-      panels[pre].querySelectorAll('img[loading="lazy"]').forEach(function (im) { im.loading = 'eager'; });
+      panels[pre].querySelectorAll('img').forEach(function (im) {   // v6: 이동 전에 decode()까지 끝내 둠
+        if (im.loading === 'lazy') im.loading = 'eager';
+        if (im.decode) im.decode().catch(function () {});
+      });
     }
     if (sheetBtn && cur >= WS - 2 && !state.sheetPre) { state.sheetPre = true; sheetBtn.querySelector('img').loading = 'eager'; }  // 읽기 창 지시서 미리 로드
 
@@ -552,6 +470,11 @@
     if (hid && state.ready && hid !== state.hash) { state.hash = hid; if (('#' + hid) !== location.hash) history.replaceState(null, '', '#' + hid); }
   }
 
+  // will-change는 움직이는 동안만(멈추고 0.3s 뒤 해제)
+  function setMoving(on) {
+    if (on) { clearTimeout(state.mvT); if (!state.mv) { state.mv = true; track.classList.add('is-moving'); } }
+    else if (state.mv && !state.mvT) state.mvT = setTimeout(function () { state.mvT = 0; state.mv = false; track.classList.remove('is-moving'); }, 300);
+  }
   function onScroll() {
     if (!state.ticking) { state.ticking = true; window.requestAnimationFrame(update); }
   }
@@ -576,6 +499,7 @@
       setupObserver();
     }
     measure();
+    state.snap = true;
     update();
   }
 
@@ -597,7 +521,7 @@
   function targets() {
     var list = [];
     for (var i = 0; i < N; i++) {
-      list.push(i === 0 ? M.rollTop : yOf(i + (i === WS ? 0.2 : 0.5)));   // 09.2는 지시서 맨 위(정지 시작)에서
+      list.push(i === 0 ? M.rollTop : yOf(i + (i === WS ? EDGE : 0.5)));   // 09.2는 지시서 맨 위(정지 시작)에서
     }
     list.push(M.finTop + M.finS * 0.45);
     list.push(M.finTop + M.finS);
@@ -815,7 +739,7 @@
   } else if (mqWide.addListener) {
     mqWide.addListener(setMode); mqReduce.addListener(setMode);
   }
-  window.addEventListener('load', function () { measure(); update(); });
+  window.addEventListener('load', function () { state.snap = true; measure(); update(); });   // v6: load(감사 도구 포함)는 관성 없이 바로 목표 위치
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(); update(); });
   setMode();
   if (mode === 'roll') reveal(0); else panels[0].classList.add('is-in');
@@ -823,7 +747,7 @@
   // 처음 열 때 #id: 폰트 · 이미지가 늦게 잡혀도 사용자가 움직이기 전까지는 다시 맞춤
   var moved = false;
   ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (ev) { window.addEventListener(ev, function () { moved = true; }, { passive: true, once: true }); });
-  function deep() { if (!isPrint && deepId && !moved) { measure(); goHash(false, deepId); update(); } }
+  function deep() { if (!isPrint && deepId && !moved) { measure(); goHash(false, deepId); state.snap = true; update(); } }
   window.addEventListener('load', function () {
     if (isPrint) return;
     if (state.ready || state.hashOnce) return;  // 처음 한 번만(이후 load 재발생에 다시 점프하지 않음)

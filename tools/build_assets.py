@@ -163,7 +163,9 @@ def build_v5(front):
     print("thistle box in coat-front.webp:", [round(x, 4) for x in box])
     # v5 §7 막 표지: 무드 이미지를 인디고 → 루미너스 블루 듀오톤으로 (밝은 곳 = 블루 면, 어두운 곳 = 인디고)
     for name, srcp, pos in (("act-2", SRC / "mood" / "a73416e8-3243-425a-bd5e-e095303f2773.png", .5),
-                            ("act-3", SRC / "coat_front.png", .42)):
+                            ("act-3", SRC / "coat_front.png", .42),
+                            # v6 03 상품 기획 막 표지: 자카드 셀비지 원단 스와치 근접(큰 글자 뒤에서 조용한 결)
+                            ("act-4", SRC / "mood" / "8ea145be-c630-44a1-aa8a-e5ff0ed74f31.png", .62)):
         save(duotone(cover(on_white(Image.open(srcp)), 1600, 1000, pos)), f"{name}.webp", q=74)
     # Figma 원본 장표: 라이트박스 2000px + 썸네일 480px
     bd = OUT / "boards"
@@ -266,6 +268,10 @@ if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["ws"]:
         build_ws2x()
+    elif sys.argv[1:] == ["act4"]:
+        save(duotone(cover(on_white(Image.open(SRC / "mood" / "8ea145be-c630-44a1-aa8a-e5ff0ed74f31.png")), 1600, 1000, .62)), "act-4.webp", q=74)
+        im = Image.open(OUT / "act-4.webp").convert("RGB"); (OUT / "print").mkdir(exist_ok=True)
+        im.save(OUT / "print" / "act-4.jpg", "JPEG", quality=80, optimize=True)
     else:
         main()
         build_ws2x()

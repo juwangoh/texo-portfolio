@@ -122,8 +122,16 @@ function audit(win, doc) {
         var e = p.querySelector(s); if (!e) return;
         var r = e.getBoundingClientRect();
         // 실제 글자 폭 (블록 폭이 아니라)
-        var range = doc.createRange(); range.selectNodeContents(e); var rr = range.getBoundingClientRect();
-        if (rr.right > inner.left && rr.left < inner.right && rr.bottom > inner.top && rr.top < inner.bottom) probs.push([name, 'overlap-vis', s, Math.round(rr.right - inner.left)]);
+        // v6: 글자 노드마다 줄 단위 사각형으로 본다(.qseg 같은 블록 줄은 칸 전체 폭이라 실제 글자보다 넓음)
+        var tw = doc.createTreeWalker(e, 4), tn, hit = 0;
+        while ((tn = tw.nextNode())) {
+          if (!tn.nodeValue.trim()) continue;
+          var range = doc.createRange(); range.selectNodeContents(tn);
+          [].forEach.call(range.getClientRects(), function (rr) {
+            if (rr.right > inner.left && rr.left < inner.right && rr.bottom > inner.top && rr.top < inner.bottom) hit = Math.max(hit, Math.round(rr.right - inner.left));
+          });
+        }
+        if (hit) probs.push([name, 'overlap-vis', s, hit]);
       });
     }
   });
