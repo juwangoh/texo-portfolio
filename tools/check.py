@@ -61,7 +61,7 @@ visible_all = body_text + "\n" + "\n".join(v.attrs)
 # 1. 따옴표
 sq = re.findall(r"['‘’]", visible_all)
 ok(not sq, f"작은따옴표 0개 (찾음 {len(sq)})")
-dq = re.findall(r"[\"“”]", visible_all)
+dq = re.findall(r"(?<![\d/])[\"“”]|[“”]", visible_all)  # v5: 생산지시서 시방의 인치 표기(1/4\" · 1\")는 따옴표가 아님
 ok(not dq, f"큰따옴표 0개 (찾음 {len(dq)})")
 css_content = re.findall(r"content:\s*([\"'])(.+?)\1", CSS)
 ok(not css_content, f"CSS content로 넣은 글자 0개 (찾음 {len(css_content)})")
@@ -88,12 +88,12 @@ ok('id="hem"' in HTML and 'role="button"' in HTML, "Ch4 밑단 접기(role=butto
 def chap(n):
     return next(c for c in CONTENT["chapters"] if c.get("n") == n)
 env = chap(1).get("environment", {}).get("rows", [])
-ok(len(env) == 6 and HTML.count('class="env-r"') == len(env) and all(r["fact"] in flat and r["figure"] in flat for r in env),
-   f"Ch1 외적 환경 6행 렌더 (content {len(env)}, HTML {HTML.count('class=' + chr(34) + 'env-r' + chr(34))})")
+ok(len(env) == 6 and len(re.findall(r'class="env-r[ "]', HTML)) == len(env) and all(r["fact"] in flat and r["figure"] in flat for r in env),
+   f"Ch1 외적 환경 6행 렌더 (content {len(env)}, HTML {len(re.findall(r'class=.env-r[ .]', HTML))})")
 bi = chap(4).get("bi_parts", [])
 ok(len(bi) == 6 and HTML.count('class="bi-k"') == 6, f"Ch4 BI 구성요소 6칸 렌더 (content {len(bi)}, HTML {HTML.count('class=' + chr(34) + 'bi-k' + chr(34))})")
 lu = chap(7).get("lineup", [])
-ok(len(lu) == 5 and HTML.count('class="lu-g num"') == 5, f"Ch7 라인업 5줄 렌더 (content {len(lu)}, HTML {HTML.count('class=' + chr(34) + 'lu-g num' + chr(34))})")
+ok(len(lu) == 5 and HTML.count('class="lu-g num"') == 5 and len(re.findall(r'class="lu-c[ "]', HTML)) == 5, f"Ch7 라인업 5열(큰 숫자 4 + 전략 1, 버튼) 렌더 (content {len(lu)}, HTML {HTML.count('class=' + chr(34) + 'lu-g num' + chr(34))})")
 pr = chap(8).get("price_range", {})
 n_ld = len(re.findall(r'class="ld-r[ "]', HTML))
 ok(len(pr.get("rows", [])) == 6 and n_ld == 6 and 'id="ch-8-2" data-beat' in HTML and all(r["item"] in flat for r in pr["rows"]),
@@ -103,6 +103,34 @@ ok(HTML.count('class="band band-top') >= 12 and HTML.count('class="band band-bot
    f"상·하단 메타 띠 + 블루 탭 (top {HTML.count('band-top')}, bot {HTML.count('band-bot')}, tab {HTML.count('class=' + chr(34) + 'tab' + chr(34))})")
 ok(HTML.count('class="hand-c"') == 1, "손 흔적 SVG는 사이트 전체 1곳")
 ok(HTML.count('<ol class="works">') == 1 and len(re.findall(r'<ol class="works">(.*?)</ol>', HTML)[0].split("<li>")) - 1 == 5, "엔딩 썸네일 줄 5장")
+
+# 1-6. v5 (docs/PLAN-v5.md)
+ok("김송미" not in HTML and "교수" not in flat, "교수 표기 0개")
+ok('class="bolt' not in HTML and "setBolt" not in JS and ".bolt" not in CSS, "인트로 볼트 삭제(HTML · JS · CSS)")
+ok(not CONTENT["intro"].get("question") and 'class="intro-q"' not in HTML, "인트로 질문 빈 문자열 → 렌더 안 함")
+bg = CONTENT["intro"].get("bg")
+ok(bool(bg) and 'class="hero-img"' in HTML and bg["alt"] in visible_all and all((ROOT / f"assets/img/hero-bg-{w}.webp").exists() for w in (1000, 1600)),
+   "인트로 배경 webp 1600/1000 + alt")
+ok("src-assets/" not in re.sub(r"<!--.*?-->", "", HTML), "index.html이 src-assets/를 참조하지 않음")
+br = next(c for c in CONTENT["chapters"] if c.get("bridge"))
+order = [m.group(1) for m in re.finditer(r'<(?:article|section|header|aside)[^>]*\sid="([^"]+)"[^>]*data-beat', HTML)]
+ok("laser" in order and order.index("laser") + 1 == order.index("ch-9") and all(r["k"] in flat and r["laser"] in flat for r in br["laser"]["compare"]),
+   f"레이저 비트가 Ch9 바로 앞 + 비교 4행 (순서 {order})")
+ok(order[-2:] == ["targets", "sim"] and all(r["texo"] in flat and r["why"] in flat for r in CONTENT["md_targets"]["rows"]), "MD 목표치 6행 + 시뮬레이터가 엔딩 앞")
+c9 = chap(9)
+ok(all(x in flat for x in c9["selection"]["rows"]) and c9["selection"]["cost"] in flat, "Ch9 왜 이 코트인가 3줄 + cost")
+ok(all(x in flat for x in c9["spec_notes"]), "Ch9 생산지시서 시방 7줄이 HTML 글자")
+all_boards = [b for c in CONTENT["chapters"] for b in (c.get("boards") or []) + ((c.get("price_range") or {}).get("boards") or [])]
+stems = [Path(b).stem for b in all_boards]
+ok(len(set(stems)) == 17 and all(f'data-full="assets/img/boards/{s}.webp"' in HTML and (ROOT / f"assets/img/boards/{s}.webp").exists() and (ROOT / f"assets/img/boards/{s}-t.webp").exists() for s in stems)
+   and all(CONTENT["board_labels"][s] in visible_all for s in stems),
+   f"원본 장표 17장 썸네일 + 라이트박스 원본 (찾음 {len(set(stems))})")
+ok('<dialog class="lb" id="lb"' in HTML and "showModal" in JS and "lbShow(lbAt - 1)" in JS and "lbShow(lbAt + 1)" in JS, "라이트박스 dialog (Esc는 dialog 기본, 이전/다음)")
+ok(HTML.count('class="panel act"') == 2, "막 표지 정확히 2장")
+ok('id="sim"' in HTML and HTML.count('type="range"') == 3 and all(f'id="sim-o-{k}"' in HTML for k in ("tag", "full", "sale", "carry", "gm")), "MD 시뮬레이터 슬라이더 3 · 출력 5")
+ok(len(re.findall(r'data-beat[^>]*', HTML)) == len([m for m in re.finditer(r'<(?:article|section|header|aside)[^>]*\sid="[^"]+"[^>]*data-beat', HTML)]), "모든 비트에 #id (딥 링크)")
+ok('id="unroll"' in HTML and 'id="lk45"' in HTML and "data-weave" in HTML, "두루마리 · 짜임 · Ch4→Ch5 연결 레이어")
+ok(CONTENT["ending"].get("pdf_note", "x") in flat, "엔딩 PDF 정지 캡처 한 줄")
 
 # 2. serif
 serif_hits = []
@@ -122,7 +150,10 @@ def strings(o, path=""):
     if isinstance(o, dict):
         for k, val in o.items():
             if k.startswith("_") or k in ("src", "type", "data", "ratio", "groups", "rows", "x", "y", "self",
-                                         "n", "kind", "bridge", "total", "fw", "pdf", "points", "axes"):
+                                         "n", "kind", "bridge", "total", "fw", "pdf", "points", "axes",
+                                         # v5 구조 키(경로 · 좌표 · 코드 · 계산값): 글자로 렌더하지 않음. board_labels는 아래 alt 검사
+                                         "boards", "from", "box", "img", "before", "codes", "lines", "board_labels",
+                                         "hl", "bi_hl", "lineup_hl", "key", "k", "inputs", "outputs"):
                 continue
             yield from strings(val, f"{path}.{k}")
     elif isinstance(o, list):
@@ -153,9 +184,9 @@ strong_html = len(re.findall(r"<strong>", HTML))
 ok(strong_src == strong_html, f"강조 **x** → <strong> {strong_src}/{strong_html}")
 
 # 5. img alt
-no_alt = [i.get("src") for i in v.imgs if not (i.get("alt") or "").strip()]
+no_alt = [i.get("src") for i in v.imgs if not (i.get("alt") or "").strip() and i.get("aria-hidden") != "true"]  # v5 막 표지 배경은 장식(aria-hidden, alt="")
 ok(not no_alt, f"모든 img alt 있음 ({len(v.imgs)}개, 없음 {no_alt})")
-lazy_missing = [i.get("src") for i in v.imgs if i.get("loading") != "lazy"]
+lazy_missing = [i.get("src") for i in v.imgs if i.get("loading") != "lazy" and i.get("fetchpriority") != "high"]  # v5 인트로 배경만 즉시
 ok(not lazy_missing, f"이미지 lazy 로드 ({lazy_missing})")
 
 # 6. 상대경로 (Pages 하위 경로)
@@ -196,7 +227,7 @@ plex = [n for n, src in (("html", HTML), ("css", CSS), ("js", JS)) if re.search(
 plex += [p.name for p in (ROOT / "assets/fonts").glob("*Plex*")]
 ok(not plex, f"IBM Plex Mono 완전 제거 (남음 {plex})")
 syn = re.findall(r"font-family:\s*var\(--wm\)", CSS) + re.findall(r'font-family="Syncopate', HTML)
-ok(len(syn) == 3, f"Syncopate는 TEXO 로고 3곳만(워드마크 · 어원 SVG · 볼트 라벨, 찾음 {len(syn)})")
+ok(len(syn) == 2, f"Syncopate는 TEXO 로고 2곳만(워드마크 · 어원 SVG, v5 볼트 삭제, 찾음 {len(syn)})")
 core = kb(ROOT / "index.html") + kb(ROOT / "assets/css/style.css") + kb(ROOT / "assets/js/main.js")
 eager_imgs = sum(kb(ROOT / i["src"]) for i in v.imgs if i.get("loading") != "lazy")
 GOOGLE_EST = 0  # 폰트는 자체 호스팅(Syncopate) + Pretendard CDN

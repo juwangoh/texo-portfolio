@@ -76,17 +76,22 @@ def main():
     front = save(fit(key_white_background(Image.open(SRC / "coat_front.png")), 1200), "coat-front.webp", keep_alpha=True, q=74)
     save(fit(key_white_background(Image.open(SRC / "coat_back.png")), 1200), "coat-back.webp", keep_alpha=True, q=74)
 
+    build_v5(front)
+
     # PDF 인쇄용 JPEG (크롬이 WebP를 무손실로 넣어 PDF가 커지는 것 방지). 사이트에서는 안 씀.
     PR = OUT / "print"
     PR.mkdir(exist_ok=True)
-    for wp in sorted(OUT.glob("*.webp")):
+    for wp in sorted(OUT.glob("*.webp")) + sorted((OUT / "boards").glob("*-t.webp")) + [OUT / "boards" / "w13_worksheet_full.webp"]:
+        if wp.name.startswith("hero-bg-") and "1000" not in wp.name:
+            continue
         im = Image.open(wp)
-        im.thumbnail((1400, 1400), Image.LANCZOS)
+        im.thumbnail((1800, 1800) if "worksheet_full" in wp.name else (1400, 1400), Image.LANCZOS)
         if im.mode == "RGBA":
             bg = Image.new("RGB", im.size, (0xED, 0xE4, 0xD3))
             bg.paste(im, (0, 0), im)
             im = bg
-        dst = PR / (wp.stem + ".jpg")
+        dst = PR / wp.relative_to(OUT).with_suffix(".jpg")
+        dst.parent.mkdir(exist_ok=True)
         im.convert("RGB").save(dst, "JPEG", quality=80, optimize=True, progressive=True)
         print(f"print/{dst.name:22s} {dst.stat().st_size/1024:.0f} KB")
 
@@ -102,6 +107,74 @@ def main():
     print(f"{'og.jpg':24s} 1200x630  {(OUT/'og.jpg').stat().st_size/1024:.0f} KB")
 
     build_fonts()
+
+
+# v5 (docs/PLAN-v5.md 1절 3·6·7)
+BOARDS = ["w3_market", "w4_cover", "w4_brand_name", "w4_signature_x", "w5_season_theme", "w5_image_board",
+          "w5_color_board", "w5_material_board", "w12_range_plan", "w12_lineup", "w12_assortment",
+          "w12_price_range", "w12_style_pricing", "w12_competitor", "w13_product_intro", "w13_worksheet_full",
+          "w13_revisions"]
+THISTLE = (870, 430, 1190, 830)  # coat_front.png(1635) 안 가슴 엉겅퀴 레이저 워싱
+
+
+def on_white(im):
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, (0, 0), im)
+        return bg
+    return im.convert("RGB")
+
+
+def cover(im, W, H, py=.5):
+    s = max(W / im.width, H / im.height)
+    im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+    x = (im.width - W) // 2
+    y = round((im.height - H) * py)
+    return im.crop((x, y, x + W, y + H))
+
+
+def duotone(im, dark=(0x1F, 0x2F, 0x4A), light=(0x3D, 0x5A, 0xFE)):
+    g = im.convert("L").point(lambda v: min(255, int(((v / 255) ** 1.6) * 255 * 1.08)))
+    return Image.merge("RGB", [g.point(lambda v, a=a, b=b: round(a + (b - a) * v / 255)) for a, b in zip(dark, light)])
+
+
+def build_v5(front):
+    # 인트로 배경: 원본 1606px라 2400은 만들지 않음(업스케일 무의미)
+    hero = Image.open(SRC / "hero_bg.png").convert("RGB")
+    for w in (1600, 1000):
+        save(fit(hero, w), f"hero-bg-{w}.webp", q=78)
+    # 레이저 비트 엉겅퀴 크롭 + 코트 앞판 webp 안에서의 위치(레이저 → Ch9 연결용)
+    src = Image.open(SRC / "coat_front.png")
+    save(src.crop(THISTLE), "laser-thistle.webp", keep_alpha=True, q=82)
+    keyed = key_white_background(src)
+    # key_white_background는 bbox(pad 24)로 자른다: 같은 bbox를 다시 계산해 좌표를 옮긴다
+    rgb = src.convert("RGB"); w, h = rgb.size
+    r, g, b = rgb.split()
+    m = ImageChops.darker(ImageChops.darker(r, g), b).point(lambda v: 255 if v >= 255 - 18 else 0)
+    for xy in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]:
+        if m.getpixel(xy) == 255:
+            ImageDraw.floodfill(m, xy, 128)
+    alpha = m.point(lambda v: 0 if v == 128 else 255).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.0))
+    l, t, rr, bb = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    ox, oy = max(0, l - 24), max(0, t - 24)
+    kw, kh = keyed.size
+    box = [(THISTLE[0] - ox) / kw, (THISTLE[1] - oy) / kh, (THISTLE[2] - ox) / kw, (THISTLE[3] - oy) / kh]
+    print("thistle box in coat-front.webp:", [round(x, 4) for x in box])
+    # v5 §7 막 표지: 무드 이미지를 인디고 → 루미너스 블루 듀오톤으로 (밝은 곳 = 블루 면, 어두운 곳 = 인디고)
+    for name, srcp, pos in (("act-2", SRC / "mood" / "a73416e8-3243-425a-bd5e-e095303f2773.png", .5),
+                            ("act-3", SRC / "coat_front.png", .42)):
+        save(duotone(cover(on_white(Image.open(srcp)), 1600, 1000, pos)), f"{name}.webp", q=74)
+    # Figma 원본 장표: 라이트박스 2000px + 썸네일 480px
+    bd = OUT / "boards"
+    bd.mkdir(exist_ok=True)
+    for name in BOARDS:
+        im = on_white(Image.open(SRC / f"{name}.png"))
+        big = fit(im, 2000)
+        big.save(bd / f"{name}.webp", "WEBP", quality=80, method=6)
+        th = fit(im, 480)
+        th.save(bd / f"{name}-t.webp", "WEBP", quality=74, method=6)
+        print(f"boards/{name:20s} {big.size[0]}x{big.size[1]} {(bd / f'{name}.webp').stat().st_size/1024:.0f} KB · t {(bd / f'{name}-t.webp').stat().st_size/1024:.0f} KB")
 
 
 def ks_x_1001_hangul():
@@ -173,5 +246,26 @@ def build_fonts():
         f'href="assets/fonts/Pretendard-Bold.subset.{ext}" as="font" type="font/{ext}"'), encoding="utf-8")
 
 
+def build_ws2x():
+    """v5.1 09.2 읽기용 생산지시서: src-assets/w13_worksheet_2x.png(3176×4490) → 2200px webp(화면 1100 CSS px × 2배 밀도)
+    + 인쇄 전용 한 쪽 JPG(1600px). 원본 PNG는 배포 경로에 넣지 않는다"""
+    src = ROOT / "src-assets" / "w13_worksheet_2x.png"
+    if not src.exists():
+        return
+    im = on_white(Image.open(src))
+    w = 2200
+    out = ROOT / "assets" / "img" / "ws-read.webp"
+    im.resize((w, round(im.height * w / im.width)), Image.LANCZOS).save(out, "WEBP", quality=80, method=6)
+    pr = ROOT / "assets" / "img" / "print" / "ws-read.jpg"
+    pr.parent.mkdir(parents=True, exist_ok=True)
+    im.resize((1600, round(im.height * 1600 / im.width)), Image.LANCZOS).save(pr, "JPEG", quality=82, optimize=True, progressive=True)
+    print(f"{out.name} {out.stat().st_size/1024:.0f} KB · {pr.name} {pr.stat().st_size/1024:.0f} KB")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if sys.argv[1:] == ["ws"]:
+        build_ws2x()
+    else:
+        main()
+        build_ws2x()
