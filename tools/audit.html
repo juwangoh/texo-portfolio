@@ -102,7 +102,7 @@ function audit(win, doc) {
     if (vis) {
       var vr = vis.getBoundingClientRect();
       var inner = vis.firstElementChild ? vis.firstElementChild.getBoundingClientRect() : vr;
-      ['.q', '.fig-v', '.ans', '.meta', '.kick', '.fig-sub'].forEach(function (s) {
+      ['.q', '.fig-v', '.ans', '.meta', '.fig-sub'].forEach(function (s) {
         var e = p.querySelector(s); if (!e) return;
         var r = e.getBoundingClientRect();
         // 실제 글자 폭 (블록 폭이 아니라)
@@ -115,7 +115,7 @@ function audit(win, doc) {
   var bl = null;
   if (/^\d+$/.test(bq)) {
     var bp = doc.querySelectorAll('[data-beat]')[+bq];
-    bl = ['.intro-by', '.intro-q', '.wordmark', '.intro-line', '.gl-label', '.gl-role', '.kick', '.q', '.fig-v', '.bridge-t'].map(function (s) {
+    bl = ['.intro-by', '.intro-q', '.wordmark', '.intro-line', '.band-top', '.gl-role', '.q', '.fig-v', '.dt-v', '.sec', '.band-bot', '.bridge-t'].map(function (s) {
       var e = bp && bp.querySelector(s); if (!e) return null;
       var rg = doc.createRange(); rg.selectNodeContents(e); var rr = rg.getClientRects()[0];
       return rr ? [s, Math.round(rr.left * 10) / 10, Math.round(rr.top), Math.round(rr.bottom), Math.round(rr.right)] : null;
@@ -135,10 +135,29 @@ function audit(win, doc) {
       });
     }
   }
+  // v4: 현재 비트의 글자 면적 비율(ta, 메타 띠·번호 제외)과 화면 안 블루(#3D5AFE) 요소(blue: 글자·면·테두리·선, HUD·셀비지 제외)
+  var ta = null, blue = null;
+  if (/^\d+$/.test(bq)) {
+    var cp = doc.querySelectorAll('[data-beat]')[+bq], area = 0, B = 'rgb(61, 90, 254)';
+    var tw = doc.createTreeWalker(cp, NodeFilter.SHOW_TEXT);
+    while (tw.nextNode()) {
+      var tn = tw.currentNode; if (!tn.textContent.trim() || tn.parentNode.closest('.band, .sec, .sr, .fsep, svg')) continue;
+      var rg2 = doc.createRange(); rg2.selectNodeContents(tn);
+      [].forEach.call(rg2.getClientRects(), function (r) { var w = Math.min(r.right, vw) - Math.max(r.left, 0), h = Math.min(r.bottom, vh) - Math.max(r.top, 0); if (w > 0 && h > 0) area += w * h; });
+    }
+    ta = Math.round(area / (vw * vh) * 1000) / 10;
+    blue = [];
+    [].forEach.call(cp.querySelectorAll('*'), function (e) {
+      var cs = getComputedStyle(e), r = e.getBoundingClientRect();
+      if (!r.width || r.right < 0 || r.left > vw || cs.opacity === '0' || cs.visibility === 'hidden') return;
+      var hit = (cs.backgroundColor === B ? 'fill' : '') || ((cs.borderTopColor === B && parseFloat(cs.borderTopWidth)) || (cs.borderLeftColor === B && parseFloat(cs.borderLeftWidth)) ? 'line' : '') || (cs.stroke === B ? 'stroke' : '') || (cs.textDecorationColor === B && cs.textDecorationLine !== 'none' ? 'line' : '') || (cs.color === B && [].some.call(e.childNodes, function (c) { return c.nodeType === 3 && c.textContent.trim(); }) ? 'text' : '');
+      if (hit && !(hit === 'text' && getComputedStyle(e.parentNode).color === B && [].some.call(e.parentNode.childNodes, function (c) { return c.nodeType === 3 && c.textContent.trim(); }))) blue.push(hit + ':' + (e.className.baseVal !== undefined ? e.tagName : (e.className || e.tagName)).toString().split(' ')[0]);
+    });
+  }
   var res = win.performance.getEntriesByType('resource').filter(function (e) { return /jsdelivr|gstatic|googleapis/.test(e.name); })
     .map(function (e) { return [e.name.split('/').pop().slice(0, 48), e.transferSize, e.encodedBodySize]; });
   var hemEl = doc.getElementById('hem');
-  var out = { bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
+  var out = { ta: ta, blue: blue, bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
   document.getElementById('out').textContent = JSON.stringify(out);
   document.title = 'done';
 }

@@ -25,10 +25,10 @@
   var lensBtn = document.getElementById('lens-btn');
   var lensHint = document.getElementById('lens-hint');
   var hem = document.getElementById('hem');
-  // v3: 마스크 리빌·깊이 레이어 대상
-  var tiles = panels.map(function (p) { return p.hasAttribute('data-chapter') ? p.querySelector('.vis') : null; });
-  var depthImg = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo > img, .photo > .photo-link > img, .photo > .hem-stage')) : []; });  // Ch4는 사진과 접기 레이어를 함께 옮김
-  var depthLab = panels.map(function (p) { return p.hasAttribute('data-chapter') ? Array.prototype.slice.call(p.querySelectorAll('.photo figcaption, .photo .ratio')) : []; });
+  // v3: 마스크 리빌·깊이 레이어 대상 (v4: .ch = 챕터 + 08.2 같은 하위 비트. X 카운터는 data-chapter만)
+  var tiles = panels.map(function (p) { return p.classList.contains('ch') ? p.querySelector('.vis') : null; });
+  var depthImg = panels.map(function (p) { return p.classList.contains('ch') ? Array.prototype.slice.call(p.querySelectorAll('.photo > img, .photo > .photo-link > img, .photo > .hem-stage')) : []; });  // Ch4는 사진과 접기 레이어를 함께 옮김
+  var depthLab = panels.map(function (p) { return p.classList.contains('ch') ? Array.prototype.slice.call(p.querySelectorAll('.photo figcaption, .photo .ratio')) : []; });
   var marks = Array.prototype.slice.call(document.querySelectorAll('.sv-x'));
   // v3.2 인트로 원단 롤
   var bolt = { roll: document.querySelector('.bolt-roll'), tex: document.querySelector('.bolt-tex'), strip: document.querySelector('.bolt-strip-in'), k: -1 };
@@ -74,6 +74,7 @@
       if (this.loaded) return;
       this.loaded = true;
       [this.front, this.back].forEach(function (img) { img.loading = 'eager'; });
+      document.querySelectorAll('.works img').forEach(function (img) { img.loading = 'eager'; });  // v4 엔딩 썸네일 줄
       if (this.mode === 'sequence') this.sequence.load();
     },
     render: function (f) {
@@ -314,7 +315,7 @@
     setLot(cur === 0 && y < M.rollTop + M.S ? '' : lot);
     setTone(tl, tr);
     // LENS 버튼·힌트: 오른쪽 면이 인디고면 밝은 글자. 힌트는 첫 챕터 정지 중, 렌즈를 한 번도 안 눌렀을 때만
-    var dark = tl === 'indigo' || tr === 'indigo';
+    var dark = tl === 'indigo';  // v4: 타일이 헤드라인 아래에서 시작해 LENS 자리(위쪽)는 항상 바탕 면
     lensBtn.classList.toggle('on-dark', dark);
     lensHint.classList.toggle('on-dark', dark);
     var hint = !state.lensUsed && cur === M.chapterBeat[0] && t.s === 0 && !atEnd;

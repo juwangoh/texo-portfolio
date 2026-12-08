@@ -39,11 +39,15 @@ def img_size(src):
     return (1600, 1000)
 
 
+# v4 손그림 동그라미 (블루 마커 한 획, 시작과 끝이 살짝 어긋남)
+HAND_SVG = ('<svg class="hand-c" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+            '<path d="M112 9C62 4 14 20 9 49c-5 31 46 45 98 43 50-2 88-17 86-44C191 22 150 6 96 12c-22 3-38 8-50 15"/></svg>')
+
 X_SVG = '<svg class="xmark" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 2L10 10M10 2L2 10"/></svg>'
 
 
 # ---------------------------------------------------------------- figure
-def figure_html(fig, big, face="mono"):
+def figure_html(fig, big, face="num", circle=False):
     value = fig["value"]
     parts = value.split(" · ")
     stack = big and len(parts) > 1 and len(value) > 12
@@ -60,9 +64,11 @@ def figure_html(fig, big, face="mono"):
     unit_html = ""
     if unit:
         is_mono = re.fullmatch(r"[A-Za-z%]+", unit) is not None
-        cls = "fig-u mono" if is_mono else "fig-u"
+        cls = "fig-u num" if is_mono else "fig-u"
         unit_html = f'<span class="{cls}">{esc(unit)}</span>'
         ch += len(unit) * (0.5 if is_mono else 0.9) + 0.6
+    if circle:  # v4 손 흔적 1겹(Project Proposal): 사이트 전체에서 Ch9 수치 하나에만
+        val = f'<span class="hand">{val}{HAND_SVG}</span>'
     return (
         f'<div class="fig{" fig--stack" if stack else ""}" style="--ch:{ch:.1f}">'
         f'<p class="fig-v {face}">{val}{unit_html}</p>'
@@ -80,12 +86,12 @@ def vis_chart_bars(v, unit):
         bars.append(
             f'<li class="bar{est}" style="--v:{val/mx:.4f};--i:{i}">'
             f'<span class="bar-plot"><span class="bar-fill"></span>'
-            f'<span class="bar-val mono">{val}</span></span>'
-            f'<span class="bar-key mono">{esc(k)}</span></li>'
+            f'<span class="bar-val num">{val}</span></span>'
+            f'<span class="bar-key num">{esc(k)}</span></li>'
         )
     return (
         f'<div class="bars" role="img" aria-label="{esc(v["alt"])}">'
-        f'<p class="vis-unit mono" aria-hidden="true">{esc(unit)}</p>'
+        f'<p class="vis-unit num" aria-hidden="true">{esc(unit)}</p>'
         f'<ol class="bars-list" aria-hidden="true">{"".join(bars)}</ol></div>'
     )
 
@@ -111,7 +117,7 @@ def vis_positioning_map(v):
         f'<span class="axl axl-bot">{esc(ax["y"][0])}</span>'
         f'{"".join(pts)}</div>'
         f'<p class="axl-row" aria-hidden="true"><span>← {esc(ax["x"][0])}</span><span>{esc(ax["x"][1])} →</span></p>'
-        f'<p class="vis-note mono" aria-hidden="true">{esc(v["note"])}</p></div>'
+        f'<p class="vis-note num" aria-hidden="true">{esc(v["note"])}</p></div>'
     )
 
 
@@ -134,11 +140,13 @@ def vis_etymology(v):
 GROUP_CLS = ["g1", "g2", "g3", "g4", "g5"]
 
 
-def vis_range_grid(v):
+def vis_range_grid(v, lineup=None):
     cells = []
     k = 0
     legend = []
+    gi_of = {}
     for gi, (name, cnt) in enumerate(v["groups"]):
+        gi_of[name] = gi
         legend.append(f'<li><i class="sw {GROUP_CLS[gi]}"></i>{esc(name)} {cnt}</li>')
         for _ in range(cnt):
             cells.append(f'<li class="cell {GROUP_CLS[gi]}" style="--i:{k}"></li>')
@@ -146,13 +154,87 @@ def vis_range_grid(v):
     ss = v["total"] - v["fw"]
     for _ in range(ss):
         cells.append('<li class="cell ss"></li>')
+    grid = f'<ol class="rgrid-cells" aria-hidden="true">{"".join(cells)}</ol>'
+    if lineup:  # v4 (8강 아이템 구성): 범례 대신 라인업 5줄 = 구분 · 수치 · 아이템
+        rows = "".join(
+            f'<li><p class="lu-g num"><i class="sw {GROUP_CLS[gi_of.get(r["g"], 0)]}"></i>{esc(r["g"])}</p>'
+            f'<p class="lu-s num">{esc(r["s"])}</p><p class="lu-i">{esc(r["items"])}</p></li>'
+            for r in lineup
+        )
+        return (
+            f'<div class="rgrid rgrid--lu" role="img" aria-label="{esc(v["alt"])}">{grid}'
+            f'<div class="lu"><p class="lu-k num" aria-hidden="true">F/W {v["fw"]} · S/S {ss} · {v["total"]} STYLES</p>'
+            f'<ol class="lu-rows">{rows}</ol></div></div>'
+        )
     return (
-        f'<div class="rgrid" role="img" aria-label="{esc(v["alt"])}">'
-        f'<ol class="rgrid-cells" aria-hidden="true">{"".join(cells)}</ol>'
-        f'<div class="rgrid-legend mono" aria-hidden="true">'
+        f'<div class="rgrid" role="img" aria-label="{esc(v["alt"])}">{grid}'
+        f'<div class="rgrid-legend num" aria-hidden="true">'
         f'<p class="rgrid-k">F/W {v["fw"]}</p><ul>{"".join(legend)}</ul>'
         f'<p class="rgrid-k">S/S {ss}</p><ul><li><i class="sw ss"></i>{v["total"]} STYLES</li></ul>'
         f"</div></div>"
+    )
+
+
+def vis_environment(env, v, unit):
+    """v4 Ch1 (2강 외적 환경): 6영역 표가 주인공. 시장 규모 막대는 표 위 작은 띠로만"""
+    mx = max(d[1] for d in v["data"])
+    bars = "".join(
+        f'<li style="--v:{val / mx:.4f}"><span class="mb-v num">{val}</span><i></i><span class="mb-k num">{esc(k)}</span></li>'
+        for k, val in v["data"]
+    )
+    types = []
+    for r in env["rows"]:
+        if r["type"] not in types:
+            types.append(r["type"])
+    dot = lambda t: "is-fill" if t == types[0] else "is-ring"
+    rows = "".join(
+        f'<li class="env-r"><p class="env-a">{esc(r["area"])}</p><p class="env-f num">{esc(r["figure"])}</p>'
+        f'<p class="env-t">{esc(r["fact"])}</p><p class="env-d {dot(r["type"])}"><i aria-hidden="true"></i><span class="sr">{esc(r["type"])}</span></p></li>'
+        for r in env["rows"]
+    )
+    legend = "".join(f'<span><i class="env-dot {dot(t)}"></i>{esc(t)}</span>' for t in types)
+    return (
+        f'<div class="env">'
+        f'<div class="mbars sr" role="img" aria-label="{esc(v["alt"])}"><p class="mb-u num" aria-hidden="true">{esc(unit)}</p>'
+        f'<ol aria-hidden="true">{bars}</ol></div>'
+        f'<div class="env-head"><p class="env-k num">{esc(env["label"])}</p><p class="env-lg" aria-hidden="true">{legend}</p></div>'
+        f'<ol class="env-rows">{rows}</ol>'
+        f'<p class="env-note">{esc(env["note"])}</p>'
+        f'</div>'
+    )
+
+
+def kfmt(n):
+    return f"{n // 1000:,}K" if n % 1000 == 0 else f"{n:,}"
+
+
+def vis_ladder(pr):
+    """v4 08.2 (9강 품목별 가격대): 품목 6행 × 0~350K. 엔트리·메인·프리미엄 3점과 그 사이 선, 축 밖은 화살표"""
+    AX = 350_000
+    rows = []
+    for r in pr["rows"]:
+        p = [x for x in r["p"]]
+        inside = [x for x in p if x is not None and x <= AX]
+        out = [x for x in p if x is not None and x > AX]
+        plot = ""
+        if inside:
+            lo, hi = min(inside), max(inside)
+            plot += f'<span class="ld-line" style="--a:{lo / AX:.4f};--b:{hi / AX:.4f}"></span>'
+            for j, x in enumerate(p):
+                if x is None or x > AX:
+                    continue
+                role = "lo" if x == lo else ("hi" if x == hi else "mid")
+                plot += f'<span class="ld-pt is-{role}" style="--x:{x / AX:.4f}"><b class="num">{kfmt(x)}</b></span>'
+        for x in out:
+            plot += f'<span class="ld-out"><svg viewBox="0 0 40 12" aria-hidden="true" focusable="false"><path d="M0 6H37M31 1l6 5-6 5"/></svg><b class="num">{won(x)}</b></span>'
+        rows.append(
+            f'<li class="ld-r{" is-out" if out else ""}"><p class="ld-item">{esc(r["item"])} <span class="ld-code num">{esc(r["code"])}</span></p>'
+            f'<div class="ld-ax">{plot}</div></li>'
+        )
+    ticks = "".join(f'<span style="--x:{x / AX:.4f}">{kfmt(x) if x else "0"}</span>' for x in range(0, AX + 1, 50_000))
+    return (
+        f'<div class="ladder"><ol class="ld-rows">{"".join(rows)}</ol>'
+        f'<p class="ld-scale num" aria-hidden="true">{ticks}</p></div>'
     )
 
 
@@ -170,7 +252,7 @@ def vis_price_map(v, coat_label, note=""):
             if r.get(key):
                 dots.append(f'<span class="pd {shapes[key]}" style="--x:{r[key]/MAX:.4f}"></span>')
         dots.append(
-            f'<span class="pd pd-texo" style="--x:{r["texo"]/MAX:.4f}"><b class="mono">{won(r["texo"])}</b></span>'
+            f'<span class="pd pd-texo" style="--x:{r["texo"]/MAX:.4f}"><b class="num">{won(r["texo"])}</b></span>'
         )
         rows.append(
             f'<li class="prow"><p class="prow-item">{esc(r["item"])}</p>'
@@ -179,7 +261,7 @@ def vis_price_map(v, coat_label, note=""):
     rows.append(
         f'<li class="prow is-coat"><p class="prow-item">{esc(coat_label)}</p>'
         f'<div class="paxis"><span class="pd pd-coat" style="--x:{1290000/MAX:.4f}">'
-        f'<b class="mono">₩1,290,000</b></span></div></li>'
+        f'<b class="num">₩1,290,000</b></span></div></li>'
     )
     lg = v["legend"]
     legend = (
@@ -194,11 +276,11 @@ def vis_price_map(v, coat_label, note=""):
     )
     return (
         f'<div class="price" role="img" aria-label="{esc(v["alt"])}">'
-        f'<ul class="plegend mono" aria-hidden="true">{legend}</ul>'
+        f'<ul class="plegend num" aria-hidden="true">{legend}</ul>'
         f'<ol class="prows" aria-hidden="true">{"".join(rows)}</ol>'
-        f'<p class="pscale mono" aria-hidden="true">{scale}</p>'
-        f'<p class="pformula mono">{esc(v["formula"])}</p>'
-        + (f'<p class="pnote mono">{esc(note)}</p>' if note else "")
+        f'<p class="pscale num" aria-hidden="true">{scale}</p>'
+        f'<p class="pformula num">{esc(v["formula"])}</p>'
+        + (f'<p class="pnote num">{esc(note)}</p>' if note else "")
         + "</div>"
     )
 
@@ -216,16 +298,16 @@ def vis_photo(v, n, title, lazy=True, link=False, overlay=""):
     ratio = ""
     if v["type"] == "photo+ratio":
         segs = "".join(
-            f'<span class="rseg" style="--w:{p};--c:{c}"></span>' for c, p, _ in v["ratio"]
+            f'<span class="rseg{" is-acc" if c.upper() == "#3D5AFE" else ""}" style="--w:{p};--c:{c}"></span>' for c, p, _ in v["ratio"]
         )
         labs = "".join(
             f'<span style="--w:{p}"><b>{esc(lab)}</b> {p}</span>' for c, p, lab in v["ratio"]
         )
         ratio = (
             f'<div class="ratio" aria-hidden="true"><div class="ratio-bar">{segs}</div>'
-            f'<p class="ratio-lab mono">{labs}</p></div>'
+            f'<p class="ratio-lab num">{labs}</p></div>'
         )
-    cap = f'<figcaption class="mono">FIG.{n:02d} {esc(title)}</figcaption>'
+    cap = f'<figcaption class="num">FIG.{n:02d} {esc(title)}</figcaption>'
     return f'<figure class="photo">{img}{ratio}{cap}</figure>'
 
 
@@ -239,7 +321,7 @@ TONE = {1: "indigo", 7: "indigo", 5: "ecru"}
 # 타일 시작 높이 계단: 12 / 20 / 8 vh 순환
 TT = [12, 20, 8]
 # 사진 블리드: 타일 위 또는 아래를 뚫고 나감, 사진 챕터마다 번갈아
-BLEED = {4: "bottom", 5: "top", 6: "bottom", 9: "top"}
+BLEED = {4: "bottom", 6: "bottom", 9: "bottom"}  # v4: 패널당 이탈 1곳. 사진은 타일 아래로만 뚫고 나감(위는 헤드라인 바닥선 = 타일 상단), Ch5는 왼쪽 블리드가 이탈
 
 
 def qhtml(q):
@@ -247,6 +329,8 @@ def qhtml(q):
     parts = q.split(", ")
     if len(parts) == 1:
         return esc(q)
+    if len(parts) > 2:  # 2026-12-08 메인: 쉼표 3개 이상이면 마지막 쉼표에서만 끊어 2줄 유지
+        parts = [", ".join(parts[:-1]), parts[-1]]
     return " ".join(f'<span class="qseg">{esc(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
 
 
@@ -378,6 +462,63 @@ def hem_html():
     )
 
 
+# ---------------------------------------------------------------- v4 메타 띠 · 섹션 번호 · 탭 (study-3, LUMI·RUE)
+# 모든 패널 같은 좌표: 상단 띠 3칸(브랜드 · 단계 · 시즌), 하단 띠 3칸(이름 · 수업 · LOT) + 우하단 블루 탭, 좌하단 섹션 번호.
+# 글자는 전부 content.json에서 가져온다(시즌은 meta.season, 없으면 챕터 수치 설명에서 AW27-28 같은 시즌 코드를 찾음)
+def _season():
+    if C["meta"].get("season"):
+        return C["meta"]["season"]
+    for c in C["chapters"]:
+        m = re.search(r"\b[SAFW]{2}\d{2}-\d{2}\b", c.get("figure", {}).get("sub", "") if not c.get("bridge") else "")
+        if m:
+            return m.group(0)
+    return C["meta"]["term"]
+
+
+SEASON = _season()
+COURSE = C["meta"]["course"].split(" · ")[0]
+_AS = C["ending"]["assignments"]
+LOTS = f'LOT {_AS[0]["lot"]}–{_AS[-1]["lot"]}' 
+PROC = C["intro"]["process"]
+
+
+def step_label(step):
+    return f"{PROC.index(step) + 1:02d} {step}" if step in PROC else step
+
+
+def bands(mid, lot, top=True, bottom=True):
+    t = (f'<p class="band band-top overlap-ok"><span class="b1">{esc(C["intro"]["wordmark"])}</span>'
+         f'<span class="b2">{esc(mid)}</span><span class="b3 num">{esc(SEASON)}</span></p>') if top else ""
+    b = (f'<p class="band band-bot overlap-ok"><span class="b1">{esc(C["meta"]["author"])}</span>'
+         f'<span class="b2">{esc(COURSE)}</span><span class="b3 num">{esc(lot)}<i class="tab" aria-hidden="true"></i></span></p>') if bottom else ""
+    return t + b
+
+
+def sec(num, label):
+    return f'<p class="sec"><span class="sec-n num">{esc(num)}</span> {esc(label)}</p>'
+
+
+# 한 화면 블루 2곳 이하(study-3 규칙): 우하단 탭 + 패널마다 신호 1곳. fig = 수치, data = 비주얼 안의 점·선·손그림, strong = 답의 강조
+SIG = {1: "fig", 2: "data", 3: "strong", 4: "strong", 5: "strong", 6: "data", 7: "fig", 8: "data", 9: "data"}
+
+
+def dtype_html(fig):
+    """v4 Ch2 데이터를 타이포로(RUE Demographics): 수치 설명을 묶음마다 큰 수치 + 작은 라벨 한 줄로.
+    글자 순서는 content.json 그대로(가운뎃점은 글자로 남기고 화면에서 숨김), 수치는 CSS로 앞에 놓음"""
+    parts = fig["sub"].split(" · ")
+    rows = []
+    for k, part in enumerate(parts):
+        sep = '<span class="fsep"> · </span>' if k else ""
+        m = re.match(r"(.*\S)\s+([\d.,]+%)$", part)
+        if k == 0:
+            rows.append(f'<p class="dt-r"><span class="dt-v num">{esc(fig["value"])}</span><span class="dt-k">{esc(part)}</span></p>')
+        elif m:
+            rows.append(f'<p class="dt-r">{sep}<span class="dt-k">{esc(m.group(1))}</span> <span class="dt-v num">{esc(m.group(2))}</span></p>')
+        else:
+            rows.append(f'<p class="dt-r">{sep}<span class="dt-k">{esc(part)}</span></p>')
+    return f'<div class="fig fig--dtype">{"".join(rows)}</div>'
+
+
 # ---------------------------------------------------------------- panels
 def chapter(c, coat_label):
     n = c["n"]
@@ -389,52 +530,68 @@ def chapter(c, coat_label):
     if n == 5:
         layout = "wide"
     if t == "chart-bars":
-        vis = vis_chart_bars(v, c["figure"]["unit"])
+        vis = vis_environment(c["environment"], v, c["figure"]["unit"]) if c.get("environment") else vis_chart_bars(v, c["figure"]["unit"])
     elif t == "positioning-map":
         vis = vis_positioning_map(v)
     elif t == "etymology":
         vis = vis_etymology(v)
     elif t == "range-grid":
-        vis = vis_range_grid(v)
+        vis = vis_range_grid(v, c.get("lineup"))
     elif t == "price-map":
         vis = vis_price_map(v, coat_label, c.get("note", ""))
     else:
         vis = vis_photo(v, n, c["title"], link=(n == 9), overlay=hem_html() if n == 4 else "")
     w = WIDTH.get(n, 1.0)
     tone = TONE.get(n, "tile")
-    if w < 1:
-        layout_x = " ch--narrow"
-    else:
-        layout_x = ""
-    # HUD 오른쪽 글자색 기준: 정지 때 화면 오른쪽 끝에 오는 면
-    tone_r = "paper" if (layout == "wide" or w < 1) else tone  # 화면 오른쪽 가운데(과정 HUD 자리)의 면
-    tt = TT[(n - 1) % 3]
+    tone_r = "paper" if layout == "wide" else tone  # 화면 오른쪽 가운데(과정 HUD 자리)의 면
     bleed = BLEED.get(n, "")
     bleed_cls = f" bleed-{bleed}" if bleed else ""
     size = "fig--big" if big else "fig--small"
-    # wide(Ch5): 영문 헤드라인 수치는 Syncopate, 수치·답·강의/출처를 한 열(.txt)로 묶음
+    fig = dtype_html(c["figure"]) if c["kind"] == "map" else figure_html(c["figure"], big, circle=(n == 9))
+    bi = ""
+    if c.get("bi_parts"):  # v4 Ch4 (3강 BI 구성요소 6칸)
+        bi = '<ul class="bi">' + "".join(
+            f'<li><span class="bi-k">{esc(x["name"])}</span><span class="bi-v">{esc(x["v"])}</span></li>' for x in c["bi_parts"]
+        ) + "</ul>"
+    # 글 블록 3개(헤드라인 · 수치 · 답 묶음): 답 · 구성요소 · 강의/출처는 한 열
     txt = (
-        f"{figure_html(c['figure'], big, 'wm' if layout == 'wide' else 'mono')}\n"
-        f"  <p class=\"ans\">{rich(c['answer'])}</p>\n"
-        f"  <div class=\"meta mono\"><p><span class=\"meta-k\">LECTURE</span> {esc(c['lecture'])}</p>"
+        f"{fig}\n"
+        f"  <div class=\"body\"><p class=\"ans\">{rich(c['answer'])}</p>{bi}\n"
+        f"  <div class=\"meta\"><p><span class=\"meta-k\">LECTURE</span> {esc(c['lecture'])}</p>"
         + (f"<p class=\"lens\" id=\"lens-{n}\">{esc(c['lens'])}</p>" if c.get("lens") else "")
-        +         f"<p><span class=\"meta-k\">SOURCE</span> {esc(c['source'])}</p></div>"
+        + f"<p><span class=\"meta-k\">SOURCE</span> {esc(c['source'])}</p></div></div>"
     )
     if layout == "wide":
         txt = f'<div class="txt">\n  {txt}\n  </div>'
     return f"""
-<article class="panel ch ch--{layout}{layout_x} {size}{bleed_cls}" id="ch-{n}" data-beat data-chapter="{n}" data-w="{wattr(w)}" data-tone="{tone}" data-step="{esc(c['step'])}" style="--tt:{tt}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="{tone_r}" aria-labelledby="q-{n}">
-  <p class="lot mono">{esc(c['lot'])}</p>
-  <p class="kick"><span class="mono">{n:02d}</span> {esc(c['step'])} <span class="kick-sep">/</span> {esc(c['title'])}</p>
+<article class="panel ch ch--{layout} {size}{bleed_cls}" id="ch-{n}" data-beat data-chapter="{n}" data-sig="{SIG.get(n, 'strong')}" data-w="{wattr(w)}" data-tone="{tone}" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="{tone_r}" style="--ql:{len(c['question'].split(', '))}" aria-labelledby="q-{n}">
+  {bands(step_label(c['step']), c['lot'])}
   <h2 class="q" id="q-{n}">{qhtml(c['question'])}</h2>
   {txt}
-  <div class="vis vis--{t.replace('+', '-')}{' vis--hem' if n == 4 else ''} overlap-ok">{vis}</div>
+  <div class="vis vis--{t.replace('+', '-')}{' vis--hem' if n == 4 else ''}{' vis--env' if c.get('environment') else ''} overlap-ok">{vis}</div>
+  {sec(f"{n:02d}.1", c['title'])}
 </article>"""
 
 
-def bridge(b, step):
+def sub_beat(c):
+    """v4 새 비트 08.2: Ch8 뒤, 같은 LOT. price_range 사다리"""
+    pr = c["price_range"]
+    title = pr.get("title") or pr["label"].split(" · ")[0]
+    n = c["n"]
     return f"""
-<aside class="panel bridge" data-beat data-w="1.0" data-step="{esc(step)}" data-lot="" data-l="ecru" data-r="ecru" aria-label="연결">
+<article class="panel ch ch--split ch--ladder fig--small" id="ch-{n}-2" data-beat data-sub="{n}.2" data-sig="data" data-w="1.0" data-tone="tile" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="tile" style="--ql:{len(title.split(', '))}" aria-labelledby="q-{n}-2">
+  {bands(step_label(c['step']), c['lot'])}
+  <h2 class="q" id="q-{n}-2">{qhtml(title)}</h2>
+  <div class="body"><p class="ans">{rich(pr['note'])}</p></div>
+  <div class="vis vis--ladder overlap-ok">{vis_ladder(pr)}</div>
+  {sec(f"{n:02d}.2", pr['label'])}
+</article>"""
+
+
+def bridge(b, step, lot):
+    return f"""
+<aside class="panel bridge" data-beat data-w="1.0" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="ecru" data-r="ecru" aria-label="연결">
+  {bands(step_label(step), lot)}
   <p class="bridge-t">{segs(b['text'])}</p>
 </aside>"""
 
@@ -485,9 +642,9 @@ def bolt_html():
       <g class="bolt-label"><rect x="74" y="190" width="52" height="128" fill="#EDE4D3"/>
         <rect x="78" y="194" width="44" height="120" fill="none" stroke="#1F2F4A" stroke-width=".6" stroke-dasharray="2 2"/>
         <text x="100" y="222" text-anchor="middle" font-family="Syncopate,sans-serif" font-weight="700" font-size="11" fill="#1F2F4A">TEXO</text>
-        <text x="100" y="250" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">LOT X-001</text>
-        <text x="100" y="262" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">13.5OZ</text>
-        <text x="100" y="274" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="7" fill="#1F2F4A">SELVEDGE</text>
+        <text x="100" y="250" text-anchor="middle" font-family="Pretendard Variable,Pretendard,sans-serif" font-weight="500" font-size="7" fill="#1F2F4A">LOT X-001</text>
+        <text x="100" y="262" text-anchor="middle" font-family="Pretendard Variable,Pretendard,sans-serif" font-weight="500" font-size="7" fill="#1F2F4A">13.5OZ</text>
+        <text x="100" y="274" text-anchor="middle" font-family="Pretendard Variable,Pretendard,sans-serif" font-weight="500" font-size="7" fill="#1F2F4A">SELVEDGE</text>
         <path d="M94 290l12 12M106 290l-12 12" stroke="#3D5AFE" stroke-width="2"/></g>
       <ellipse cx="100" cy="34" rx="90" ry="14" fill="#2E4A7A" stroke="#A9BCD4" stroke-width="1" stroke-opacity=".8"/>
       <g fill="none" stroke="#A9BCD4" stroke-width=".7" stroke-opacity=".5">{rings}</g>
@@ -502,20 +659,20 @@ def intro(i, m):
     target = {"정보": 1, "STP": 2, "BI": 3, "시즌 맵": 5, "상품구성": 7, "가격": 8, "생산": 9}
     for k, s in enumerate(i["process"], 1):
         steps.append(
-            f'<li><a href="#ch-{target.get(s, 1)}"><span class="mono">{k:02d}</span>{esc(s)}</a></li>'
+            f'<li><a href="#ch-{target.get(s, 1)}"><span class="num">{k:02d}</span>{esc(s)}</a></li>'
         )
     return f"""
 <header class="panel intro" id="top" data-beat data-w="1.0" data-lot="" data-l="indigo" data-r="indigo">
-  <p class="intro-by mono"><span class="nw">{esc(m['author'])}</span> · <span class="nw">{esc(m['course'])}</span> · <span class="nw">{esc(m['term'])}</span></p>
+  <p class="intro-by band band-top"><span class="b1 nw">{esc(m['author'])}</span><span class="fsep"> · </span><span class="b2 nw">{esc(m['course'])}</span><span class="fsep"> · </span><span class="b3 nw num">{esc(m['term'])}</span></p>
   <h1 class="intro-q">{esc(i['question'])}</h1>
   <div class="intro-mark">
     <p class="wordmark" aria-label="{esc(i['wordmark'])}">{esc(i['wordmark'])}</p>
-    <p class="intro-sub mono">{esc(i['sub'])}</p>
+    <p class="intro-sub num">{esc(i['sub'])}</p>
     <p class="intro-line">{esc(i['line'])}</p>
   </div>
   <nav class="intro-proc" aria-label="과정">
     <ol>{''.join(steps)}</ol>
-    <p class="intro-hint mono" aria-hidden="true">{esc(i['hint'])}</p>
+    <p class="intro-hint num" aria-hidden="true">{esc(i['hint'])}</p>
   </nav>
 {bolt_html()}
 </header>"""
@@ -533,15 +690,15 @@ def glance(g):
         n = KPI_CH[k["value"]]
         kpis.append(
             f'<li class="kpi"><a class="kpi-a" href="#ch-{n}">'
-            f'<span class="kpi-l mono">{esc(k["label"])}</span>'
-            f'<span class="kpi-v mono">{val}</span>'
-            f'<span class="kpi-src mono">→ {n:02d} {esc(steps[n])}</span></a></li>'
+            f'<span class="kpi-l num">{esc(k["label"])}</span>'
+            f'<span class="kpi-v num">{val}</span>'
+            f'<span class="kpi-src num">→ {n:02d} {esc(steps[n])}</span></a></li>'
         )
     return f"""
 <section class="panel glance" id="glance" data-beat data-w="1.0" data-lot="" data-l="paper" data-r="paper" aria-labelledby="gl-role">
-  <p class="gl-label mono">{esc(g['label'])}</p>
+  {bands('00 ' + g['label'], LOTS)}
   <h2 class="gl-role" id="gl-role">{esc(g['role'])}</h2>
-  <p class="gl-scope">{esc(g['scope'])}</p>
+  <div class="gl-scope"><p>{esc(g['scope'])}</p>{f'<p class="gl-cat">{esc(C["meta"]["category"])}</p>' if C["meta"].get("category") else ''}</div>
   <ul class="gl-kpis">{''.join(kpis)}</ul>
 </section>"""
 
@@ -557,7 +714,7 @@ def finale(f):
       <img class="fin-img fin-front" src="{esc(f['front']['src'])}" alt="{esc(f['front']['alt'])}" width="{fw}" height="{fh}" loading="lazy" decoding="async">
       <img class="fin-img fin-back" src="{esc(f['back']['src'])}" alt="{esc(f['back']['alt'])}" width="{bw}" height="{bh}" loading="lazy" decoding="async">
     </div>
-    <p class="fin-cap mono">{esc(f['caption'])}</p>
+    <p class="fin-cap num">{esc(f['caption'])}</p>
   </div>
 </section>"""
 
@@ -570,48 +727,71 @@ def md_map(ms):
             chs = " · ".join(f"{x:02d}" for x in st["ch"])
             cells.append(
                 f'<li class="mds-cell is-on"><a href="#ch-{first}" aria-label="{esc(st["name"])}, LOT {esc(st["lot"])}, 챕터 {chs}로 이동">'
-                f'<span class="mds-n mono">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
-                f'<span class="mds-lot mono">LOT {esc(st["lot"])} → {chs}</span></a></li>'
+                f'<span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
+                f'<span class="mds-lot num">LOT {esc(st["lot"])} → {chs}</span></a></li>'
             )
         else:
             cells.append(
-                f'<li class="mds-cell is-off"><span class="mds-n mono">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
-                '<span class="mds-lot mono">다음 단계</span></li>'
+                f'<li class="mds-cell is-off"><span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
+                '<span class="mds-lot num">다음 단계</span></li>'
             )
     return f"""
   <div class="mds">
-    <p class="mds-k mono">{esc(ms['label'])}</p>
+    <p class="mds-k num">{esc(ms['label'])}</p>
     <ol class="mds-cells">{''.join(cells)}</ol>
     <p class="mds-note">{esc(ms['note'])}</p>
   </div>"""
 
 
+def works(e):
+    """v4 엔딩 썸네일 줄(WORK EXAMPLES): 산출물 5장 + 아래 LOT · 과제명. 이미지·글자는 챕터와 피날레에서 가져옴"""
+    names = {a["lot"]: a["name"] for a in e["assignments"]}
+    items = []
+    for c in C["chapters"]:
+        if c.get("bridge") or not c["visual"]["type"].startswith("photo"):
+            continue
+        lot = c["lot"].replace("LOT ", "")
+        items.append((c["visual"], c["lot"], names.get(lot, c["title"])))
+    fin = C["finale"]
+    m = re.search(r"LOT [A-Z]-?\d+", fin["caption"])
+    ch9 = [c for c in C["chapters"] if not c.get("bridge") and c["n"] == 9][0]
+    items.append((fin["front"], m.group(0) if m else ch9["lot"], ch9["title"]))
+    lis = []
+    for v, lot, name in items:
+        w, h = img_size(v["src"])
+        lis.append(
+            f'<li><div class="wk-img"><img src="{esc(v["src"])}" alt="{esc(v["alt"])}" width="{w}" height="{h}" loading="lazy"></div>'
+            f'<p class="wk-lot num">{esc(lot)}</p><p class="wk-name">{esc(name)}</p></li>'
+        )
+    return f'\n  <ol class="works">{"".join(lis)}</ol>'
+
+
 def ending(e, m):
     asg = "".join(
-        f'<li><span class="mono">LOT {esc(a["lot"])}</span>{esc(a["name"])}</li>' for a in e["assignments"]
+        f'<li><span class="num">LOT {esc(a["lot"])}</span>{esc(a["name"])}</li>' for a in e["assignments"]
     )
     src = "".join(f"<li>{esc(s)}</li>" for s in e["sources"])
     return f"""
 <footer class="ending" id="ending" data-l="indigo" data-r="indigo">
   <p class="end-slogan">{esc(e['slogan'])}</p>
-  <p class="end-en mono">{esc(m['slogan_en'])}</p>{md_map(e['md_system']) if e.get('md_system') else ''}
+  <p class="end-en num">{esc(m['slogan_en'])}</p>{works(e)}{md_map(e['md_system']) if e.get('md_system') else ''}
   <div class="end-grid">
     <div class="end-who">
       <p class="end-name">{esc(m['author'])}</p>
       <p>{esc(m['school'])}</p>
       <p>{esc(m['course'])}</p>
-      <p class="mono">{esc(m['term'])}</p>
+      <p class="num">{esc(m['term'])}</p>
     </div>
     <div class="end-list">
       <ol>{asg}</ol>
       <p class="end-note">{esc(e['lot_note'])}</p>
     </div>
     <div class="end-pdf">
-      <p class="mono end-k">PDF</p>
+      <p class="num end-k">PDF</p>
       <p><a href="{esc(e['pdf'])}" download>{esc(e['pdf'])}</a></p>
     </div>
   </div>
-  <ol class="end-src mono">{src}</ol>
+  <ol class="end-src num">{src}</ol>
 </footer>"""
 
 
@@ -621,13 +801,15 @@ def build():
     coat_label = "데님 초어 코트"  # content.json ch9 figure.sub 앞부분
     assert coat_label in chs[-1]["figure"]["sub"]
     panels = [intro(C["intro"], m), glance(C["glance"])]
-    prev_step = ""
+    prev_step = prev_lot = ""
     for c in chs:
         if c.get("bridge"):
-            panels.append(bridge(c, prev_step))  # 브리지는 앞 챕터 단계에 머묾
+            panels.append(bridge(c, prev_step, prev_lot))  # 브리지는 앞 챕터 단계에 머묾
         else:
             panels.append(chapter(c, coat_label))
-            prev_step = c["step"]
+            prev_step, prev_lot = c["step"], c["lot"]
+            if c.get("price_range"):
+                panels.append(sub_beat(c))  # v4 08.2
     beats = len(panels)
     marks = "".join(f'<span class="sv-x" data-x="{c["n"]}">{X_SVG}</span>' for c in chs if not c.get("bridge"))
     desc = C["intro"]["line"]
@@ -648,7 +830,6 @@ def build():
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" href="assets/fonts/Syncopate-700-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/IBMPlexMono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="assets/css/style.css">
 <script>document.documentElement.classList.add('js')</script>
@@ -656,13 +837,12 @@ def build():
 <body>
 <a class="skip" href="#ch-1">본문으로</a>
 <div class="hud" id="hud" data-l="indigo" data-r="indigo" aria-hidden="true">
-  <p class="hud-lot mono" id="hud-lot"></p>
-  <p class="hud-slogan">{esc(m['slogan'])}</p>
-  <ol class="hud-proc mono" id="hud-proc">{''.join(f'<li data-step="{esc(st)}">{esc(st)}</li>' for st in C['intro']['process'])}</ol>
-  <p class="hud-count mono">{X_SVG}<span id="hud-n">00</span> / {len(chs) - 1:02d}</p>
+  <p class="hud-lot num" id="hud-lot"></p>
+  <ol class="hud-proc num" id="hud-proc">{''.join(f'<li data-step="{esc(st)}">{esc(st)}</li>' for st in C['intro']['process'])}</ol>
+  <p class="hud-count num">{X_SVG}<span id="hud-n">00</span> / {len(chs) - 1:02d}</p>
 </div>
-<button class="lens-btn mono" id="lens-btn" type="button" aria-pressed="false" aria-controls="main" title="강의 렌즈 (L)">LENS</button>
-<p class="lens-hint mono" id="lens-hint" aria-hidden="true">L · 강의 렌즈</p>
+<button class="lens-btn num" id="lens-btn" type="button" aria-pressed="false" aria-controls="main" title="강의 렌즈 (L)">LENS</button>
+<p class="lens-hint num" id="lens-hint" aria-hidden="true">L · 강의 렌즈</p>
 <div class="selvedge" id="selvedge" aria-hidden="true">
   <span class="sv-rule"></span><span class="sv-rule"></span>
   <span class="sv-prog" id="sv-prog"></span>

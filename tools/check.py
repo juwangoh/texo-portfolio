@@ -72,9 +72,9 @@ html_heads = [re.sub(r"<[^>]+>", "", h) for h in re.findall(r"<h[12][^>]*>(.*?)<
 qm = [h for h in heads + html_heads if re.search(r"[?？]", h)]
 ok(not qm, f"헤드라인 물음표 0개 (content {len(heads)}개 + HTML h1/h2 {len(html_heads)}개, 찾음 {qm[:3]})")
 
-# 1-3. 글자 크기 12px 미만 0개 (rules C2)
-small = [m for m in re.findall(r"font-size:\s*(\d+(?:\.\d+)?)px", CSS) if float(m) < 12]
-ok(not small, f"CSS 글자 크기 12px 미만 0개 (찾음 {small})")
+# 1-3. 글자 크기 13px 미만 0개 (v4: 라벨 13px 이상, PLAN-v4 1절)
+small = [m for m in re.findall(r"font-size:\s*(\d+(?:\.\d+)?)px", CSS) if float(m) < 13]
+ok(not small, f"CSS 글자 크기 13px 미만 0개 (찾음 {small})")
 
 # 1-4. v3 새 필드 렌더 (PLAN-v3 3절)
 n_lens = sum(1 for c in CONTENT["chapters"] if c.get("lens"))
@@ -83,6 +83,26 @@ n_md = len(CONTENT["ending"].get("md_system", {}).get("steps", []))
 ok(n_md == 9 and HTML.count('class="mds-cell ') == n_md, f"MD SYSTEM 9칸 렌더 (content {n_md}, HTML {HTML.count('class=' + chr(34) + 'mds-cell ')})")
 ok('id="lens-btn"' in HTML and 'aria-pressed' in HTML, "LENS 버튼(aria-pressed) 있음")
 ok('id="hem"' in HTML and 'role="button"' in HTML, "Ch4 밑단 접기(role=button) 있음")
+
+# 1-5. v4 새 키 렌더 (PLAN-v4 3절)
+def chap(n):
+    return next(c for c in CONTENT["chapters"] if c.get("n") == n)
+env = chap(1).get("environment", {}).get("rows", [])
+ok(len(env) == 6 and HTML.count('class="env-r"') == len(env) and all(r["fact"] in flat and r["figure"] in flat for r in env),
+   f"Ch1 외적 환경 6행 렌더 (content {len(env)}, HTML {HTML.count('class=' + chr(34) + 'env-r' + chr(34))})")
+bi = chap(4).get("bi_parts", [])
+ok(len(bi) == 6 and HTML.count('class="bi-k"') == 6, f"Ch4 BI 구성요소 6칸 렌더 (content {len(bi)}, HTML {HTML.count('class=' + chr(34) + 'bi-k' + chr(34))})")
+lu = chap(7).get("lineup", [])
+ok(len(lu) == 5 and HTML.count('class="lu-g num"') == 5, f"Ch7 라인업 5줄 렌더 (content {len(lu)}, HTML {HTML.count('class=' + chr(34) + 'lu-g num' + chr(34))})")
+pr = chap(8).get("price_range", {})
+n_ld = len(re.findall(r'class="ld-r[ "]', HTML))
+ok(len(pr.get("rows", [])) == 6 and n_ld == 6 and 'id="ch-8-2" data-beat' in HTML and all(r["item"] in flat for r in pr["rows"]),
+   f"새 비트 08.2 가격 사다리 6행 렌더 (HTML {n_ld})")
+ok(not CONTENT["meta"].get("category") or CONTENT["meta"]["category"] in flat, "AT A GLANCE 카테고리 한 줄")
+ok(HTML.count('class="band band-top') >= 12 and HTML.count('class="band band-bot') >= 12 and HTML.count('class="tab"') >= 12,
+   f"상·하단 메타 띠 + 블루 탭 (top {HTML.count('band-top')}, bot {HTML.count('band-bot')}, tab {HTML.count('class=' + chr(34) + 'tab' + chr(34))})")
+ok(HTML.count('class="hand-c"') == 1, "손 흔적 SVG는 사이트 전체 1곳")
+ok(HTML.count('<ol class="works">') == 1 and len(re.findall(r'<ol class="works">(.*?)</ol>', HTML)[0].split("<li>")) - 1 == 5, "엔딩 썸네일 줄 5장")
 
 # 2. serif
 serif_hits = []
@@ -171,10 +191,15 @@ fonts = sum(kb(p) for p in (ROOT / "assets/fonts").glob("*")) if (ROOT / "assets
 ok(fonts <= 60, f"자체 호스팅 폰트 woff2 60KB 이하 (assets/fonts {fonts:.0f}KB)")
 ok("pretendardvariable-dynamic-subset" in HTML and "cdn.jsdelivr.net" in HTML,
    "Pretendard는 jsDelivr dynamic-subset <link>로 로드")
-ok("fonts.googleapis" not in HTML and CSS.count("@font-face")==3, "Syncopate·Plex Mono 자체 호스팅 @font-face 3개, Google Fonts 링크 없음")
+ok("fonts.googleapis" not in HTML and CSS.count("@font-face") == 1, "Syncopate 자체 호스팅 @font-face 1개, Google Fonts 링크 없음")
+plex = [n for n, src in (("html", HTML), ("css", CSS), ("js", JS)) if re.search(r"(?i)plex|monospace", src)]
+plex += [p.name for p in (ROOT / "assets/fonts").glob("*Plex*")]
+ok(not plex, f"IBM Plex Mono 완전 제거 (남음 {plex})")
+syn = re.findall(r"font-family:\s*var\(--wm\)", CSS) + re.findall(r'font-family="Syncopate', HTML)
+ok(len(syn) == 3, f"Syncopate는 TEXO 로고 3곳만(워드마크 · 어원 SVG · 볼트 라벨, 찾음 {len(syn)})")
 core = kb(ROOT / "index.html") + kb(ROOT / "assets/css/style.css") + kb(ROOT / "assets/js/main.js")
 eager_imgs = sum(kb(ROOT / i["src"]) for i in v.imgs if i.get("loading") != "lazy")
-GOOGLE_EST = 0  # Syncopate 700 + Plex Mono 400/500 latin woff2 추정치
+GOOGLE_EST = 0  # 폰트는 자체 호스팅(Syncopate) + Pretendard CDN
 # Pretendard dynamic-subset: CSS + 이 페이지 글자가 걸리는 woff2 조각만 받음.
 # 2026-12-08 헤드리스 크롬 Resource Timing 실측값은 docs/progress.md 참고. 아래는 여유를 둔 추정치
 PRETENDARD_CDN_EST = 520  # 실측 510KB (CSS 8.5 + woff2 조각 19개 502)
