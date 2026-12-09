@@ -622,7 +622,7 @@
       "kind": "visual",
       "step": "생산",
       "title": "대표상품",
-      "question": "LOT S-001, 50장만 만든다",
+      "question": "LOT S-001, 50장만",
       "figure": {
         "value": "50",
         "unit": "PCS",
