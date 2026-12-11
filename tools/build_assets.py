@@ -264,6 +264,63 @@ def build_ws2x():
     print(f"{out.name} {out.stat().st_size/1024:.0f} KB · {pr.name} {pr.stat().st_size/1024:.0f} KB")
 
 
+# ---------------------------------------------------------------- v7 08.3 라인시트 레퍼런스 상품 (PLAN-v7 §5 · §9)
+# src-assets/refs/{id}.jpg (MR PORTER 단독 컷, 웜그레이 배경) → 배경을 투명으로 빼고 상품 bbox로 자름
+#   assets/img/refs/{id}.webp (긴 변 900, 상세용) + {id}-t.webp (긴 변 480, 행거용) + print/refs/{id}-t.jpg (인쇄, ECRU TINT 바탕)
+# id 목록은 content.json line_sheet.styles[].ref. 원본이 아직 없는 id는 건너뛰고(화면은 도식 플레이스홀더),
+# 끝에 sync_content.py를 다시 돌려 새로 생긴 사진이 index.html에 바로 들어가게 한다.
+def key_warm_background(im, lmin=200, cmax=16):
+    """밝고(최소 채널 ≥ lmin) 채도 낮은(채널 차 ≤ cmax) 면 중 가장자리와 이어진 곳만 배경으로 본다(옷 안의 밝은 면은 유지)."""
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    r, g, b = rgb.split()
+    mx = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    mn = ImageChops.darker(ImageChops.darker(r, g), b)
+    cand = ImageChops.multiply(Image.eval(mn, lambda v: 255 if v >= lmin else 0),
+                               Image.eval(ImageChops.subtract(mx, mn), lambda v: 255 if v <= cmax else 0))
+    for x in range(0, w, 8):
+        for y in (0, h - 1):
+            if cand.getpixel((x, y)) == 255:
+                ImageDraw.floodfill(cand, (x, y), 128)
+    for y in range(0, h, 8):
+        for x in (0, w - 1):
+            if cand.getpixel((x, y)) == 255:
+                ImageDraw.floodfill(cand, (x, y), 128)
+    alpha = cand.point(lambda v: 0 if v == 128 else 255).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.2))
+    out = rgb.convert("RGBA")
+    out.putalpha(alpha)
+    bb = alpha.point(lambda v: 255 if v > 20 else 0).getbbox()
+    return out.crop(bb) if bb else out
+
+
+def build_refs(sync=True):
+    import json
+    styles = json.loads((ROOT / "content.json").read_text(encoding="utf-8")).get("line_sheet", {}).get("styles", [])
+    rd, pr = OUT / "refs", OUT / "print" / "refs"
+    rd.mkdir(exist_ok=True)
+    pr.mkdir(parents=True, exist_ok=True)
+    for s in styles:
+        src = SRC / "refs" / f"{s['ref']}.jpg"
+        if s.get("img") or not src.exists():
+            if not s.get("img"):
+                print(f"refs/{s['ref']:6s} 원본 없음 → 도식 플레이스홀더")
+            continue
+        im = Image.open(src).convert("RGB")
+        im.thumbnail((1400, 1400), Image.LANCZOS)   # 키잉은 1400px에서(속도), 결과는 900/480
+        cut = key_warm_background(im)
+        big = fit(cut, 900)
+        big.save(rd / f"{s['ref']}.webp", "WEBP", quality=Q, method=6)
+        th = fit(cut, 480)
+        th.save(rd / f"{s['ref']}-t.webp", "WEBP", quality=Q, method=6)
+        bg = Image.new("RGB", th.size, (0xF2, 0xEE, 0xE7))
+        bg.paste(th, (0, 0), th)
+        bg.save(pr / f"{s['ref']}-t.jpg", "JPEG", quality=80, optimize=True)
+        print(f"refs/{s['ref']:6s} {big.size[0]}x{big.size[1]} {(rd / (s['ref'] + '.webp')).stat().st_size/1024:.0f} KB · t {(rd / (s['ref'] + '-t.webp')).stat().st_size/1024:.0f} KB")
+    if sync:
+        import subprocess, sys as _sys
+        subprocess.run([_sys.executable, str(ROOT / "tools" / "sync_content.py")], check=True)
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["ws"]:
@@ -272,6 +329,9 @@ if __name__ == "__main__":
         save(duotone(cover(on_white(Image.open(SRC / "mood" / "8ea145be-c630-44a1-aa8a-e5ff0ed74f31.png")), 1600, 1000, .62)), "act-4.webp", q=74)
         im = Image.open(OUT / "act-4.webp").convert("RGB"); (OUT / "print").mkdir(exist_ok=True)
         im.save(OUT / "print" / "act-4.jpg", "JPEG", quality=80, optimize=True)
+    elif sys.argv[1:] == ["refs"]:
+        build_refs()
     else:
         main()
         build_ws2x()
+        build_refs()

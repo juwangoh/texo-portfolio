@@ -65,7 +65,22 @@ function go() {
     var im = doc.querySelector('.sheet-b img'), r = im.getBoundingClientRect(), xy = q.get('loupe').split(',');
     im.dispatchEvent(new win.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true, clientX: r.left + r.width * +xy[0], clientY: r.top + r.height * +xy[1] }));
   }, 1200);
-  setTimeout(function () { win.dispatchEvent(new Event('load')); audit(win, doc); }, 2600);
+  // v7: ls=closed(08.3 폴더 닫힌 채) · sel=b1(행거 선택) · lsf=BASIC(구분 필터) · ps=b1(가격 표 행 펼침) · pst=1(경쟁사 탭) · pss=price(정렬) · hx=0.2,0.2(인트로 망점 위 커서)
+  var LS = win.__texoLS, PS = win.__texoPS;
+  // still=1 → 전환 없이 최종 상태로(헤드리스 스크린샷은 조작 뒤 전환 시계가 멈춰 중간 프레임이 찍힘)
+  if (q.get('still')) { var st = doc.createElement('style'); st.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }'; doc.head.appendChild(st); }
+  if (q.get('ls') === 'closed' && LS) { LS.close(true); setTimeout(function () { LS.close(true); }, 500); }
+  if (q.get('lsf') && LS) setTimeout(function () { LS.filter(q.get('lsf')); }, 2900);
+  if (q.get('sel') && LS) setTimeout(function () { LS.select(q.get('sel'), true); }, +(q.get('selt') || 3000));
+  if (PS && q.get('pst')) setTimeout(function () { PS.tab(+q.get('pst')); }, 2900);
+  if (PS && q.get('pss')) setTimeout(function () { PS.sort(q.get('pss')); }, 2950);
+  if (PS && q.get('ps')) setTimeout(function () { PS.open(q.get('ps'), true); }, 3000);
+  if (q.get('hx')) setTimeout(function () {
+    var it = doc.getElementById('top'), xy = q.get('hx').split(','), r = doc.getElementById('wm-dots').getBoundingClientRect();
+    it.dispatchEvent(new win.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true, clientX: r.left + r.width * +xy[0], clientY: r.top + r.height * +xy[1] }));
+  }, 1500);
+  var late = ['sel', 'lsf', 'ps', 'pst', 'pss'].some(function (k) { return q.get(k); });   // v7 조작 뒤에 점검
+  setTimeout(function () { win.dispatchEvent(new Event('load')); audit(win, doc); }, late ? 3800 : 2600);
 }
 
 function audit(win, doc) {
@@ -167,7 +182,7 @@ function audit(win, doc) {
   var res = win.performance.getEntriesByType('resource').filter(function (e) { return /jsdelivr|gstatic|googleapis/.test(e.name); })
     .map(function (e) { return [e.name.split('/').pop().slice(0, 48), e.transferSize, e.encodedBodySize]; });
   var hemEl = doc.getElementById('hem');
-  var out = { ta: ta, blue: blue, bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
+  var out = { lsc: (doc.getElementById("ch-8-3") || {}).className, qop: doc.querySelector("#ch-8-3 .q") ? win.getComputedStyle(doc.querySelector("#ch-8-3 .q")).opacity : null, ta: ta, blue: blue, bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
   var sb = doc.querySelector('#sheet-win .sheet-b'); if (sb) out.sheet = [sb.style.transform, sb.offsetHeight, doc.getElementById('sheet-win').clientHeight, sb.querySelector('img').complete, sb.querySelector('img').naturalWidth];  // v5.1 읽기 창 상태
   document.getElementById('out').textContent = JSON.stringify(out);
   document.title = 'done';

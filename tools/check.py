@@ -130,10 +130,26 @@ nacts = len(CONTENT.get("acts", []))
 ok(nacts == 3 and HTML.count('class="panel act"') == nacts and all((ROOT / a["img"]).exists() for a in CONTENT["acts"]),
    f"막 표지 {nacts}장(v6 4막 구조: 02 브랜드 기획 · 03 상품 기획 · 04 생산, 블루 면은 막 표지만)")
 ok('id="unroll"' not in HTML and "unroll" not in JS and ".unroll" not in CSS and "lkx" not in JS, "v6 셀비지 두루마리 · 보조 연결 삭제")
-ok('id="sim"' in HTML and HTML.count('type="range"') == 3 and all(f'id="sim-o-{k}"' in HTML for k in ("tag", "full", "sale", "carry", "gm")), "MD 시뮬레이터 슬라이더 3 · 출력 5")
+ok('id="sim"' in HTML and HTML.count('class="sim-in" type="range"') == 3 and all(f'id="sim-o-{k}"' in HTML for k in ("tag", "full", "sale", "carry", "gm")), "MD 시뮬레이터 슬라이더 3 · 출력 5")
 ok(len(re.findall(r'data-beat[^>]*', HTML)) == len([m for m in re.finditer(r'<(?:article|section|header|aside)[^>]*\sid="[^"]+"[^>]*data-beat', HTML)]), "모든 비트에 #id (딥 링크)")
 ok('id="lk45"' in HTML and "clipPath = 'path(" not in JS, "Ch4→Ch5 연결 레이어(v6: 짜임 clip-path 삭제)")
 ok(CONTENT["ending"].get("pdf_note", "x") in flat, "엔딩 PDF 정지 캡처 한 줄")
+# ---- v7 (docs/PLAN-v7.md §2 · §3 · §8 · §9)
+ls_ = CONTENT.get("line_sheet", {}); sts = ls_.get("styles", [])
+ok(order.index("ch-8-2") + 1 == order.index("ch-8-3") and order.index("ch-8-3") + 1 == order.index("ch-8-4") and order.index("ch-8-4") + 1 == order.index("act-4")
+   and 'data-sub="8.3"' in HTML and 'data-sub="8.4"' in HTML, "v7 08.3 라인시트 · 08.4 가격 표가 08.2 뒤 · 04 생산 막 앞")
+grp = {g: len(re.findall(r'<li class="ls-h[^"]*" data-g="' + re.escape(g) + '"', HTML)) for g in ("BASIC", "N/BASIC", "TREND", "ACC", "전략")}
+ok(len(sts) == 15 and len(re.findall(r'<li class="ls-h[ "]', HTML)) == 15 and grp == {"BASIC": 4, "N/BASIC": 5, "TREND": 3, "ACC": 2, "전략": 1},
+   f"v7 행거 15벌 · 구분 4/5/3/2/1 (찾음 {grp})")
+ok(HTML.count('class="ls-tab"') == 6 and HTML.count('id="ls-folder"') == 1 and ls_["folder"] in flat, "v7 구분 필터 탭 6 + 인디고 폴더")
+ok(len(re.findall(r'<tr class="ps-r" id="ps-r-', HTML)) == 15 and len(re.findall(r'<tr class="ps-r" id="ps-c', HTML)) == 6
+   and len(re.findall(r'class="ps-sort" type="button" data-k="(?:cost|price|mu)"', HTML)) == 3, "v7 가격 표 15행 + 경쟁사 6행, 정렬 머리 3(원가 · 판매가 · 마크업률)")
+ok("X 레이저 스트레이트" in flat and "블랙 스트레이트 ·" not in flat and "247,600" in flat and "699,000" in flat and not any("블랙" in s_["name"] for s_ in sts),
+   "v7 블랙 스트레이트 → X 레이저 스트레이트, 코트 원가 247,600 · 판매가 699,000")
+ref_ok = [s_["ref"] for s_ in sts if not s_.get("img") and not (ROOT / f"assets/img/refs/{s_['ref']}-t.webp").exists() and f'data-ref="{s_["ref"]}"' in HTML and 'ls-ph' not in HTML]
+ok(not ref_ok, f"v7 레퍼런스 사진 webp 또는 도식 플레이스홀더 (빠짐 {ref_ok})")
+ok('id="wm-dots"' in HTML and "wm-dots" in JS and "IntersectionObserver" in JS, "v7 인트로 하프톤 워드마크 캔버스(화면 밖 정지)")
+ok("출처" not in re.sub(r'<section[^>]*id="ch-8-4".*?</section>', "", re.search(r'<section[^>]*id="ch-8-3".*?</section>', HTML, re.S).group(0), flags=re.S), "v7 라인시트 화면에 사진 출처 없음")
 
 # 2. serif
 serif_hits = []
@@ -143,8 +159,8 @@ for name, src in (("css", CSS), ("html", HTML), ("js", JS)):
 ok(not serif_hits, f"serif 0개 {serif_hits[:3]}")
 
 # 3. 수치 (brief 6-3)
-NUMS = ["48.4", "44.5", "66%", "39%", "47%", "87%", "10억", "25 STYLES", "7,440", "6.11억", "15 STYLES",
-        "3,980", "₩1,290,000", "247,600", "80.8%", "−53", "−68%", "15~47%", "50", "PCS", "8%"]
+NUMS = ["48.4", "44.5", "66%", "39%", "47%", "87%", "10억", "25 STYLES", "7,520", "6.11억", "15 STYLES",
+        "4,060", "₩699,000", "247,600", "64.6%", "−53", "−68%", "15~47%", "50", "PCS", "4%"]
 missing = [n for n in NUMS if n not in flat]
 ok(not missing, f"핵심 수치 {len(NUMS)}개 표기 (누락 {missing})")
 
@@ -156,7 +172,9 @@ def strings(o, path=""):
                                          "n", "kind", "bridge", "total", "fw", "pdf", "points", "axes",
                                          # v5 구조 키(경로 · 좌표 · 코드 · 계산값): 글자로 렌더하지 않음. board_labels는 아래 alt 검사
                                          "boards", "from", "box", "img", "before", "codes", "lines", "board_labels",
-                                         "hl", "bi_hl", "lineup_hl", "key", "k", "inputs", "outputs"):
+                                         "hl", "bi_hl", "lineup_hl", "key", "k", "inputs", "outputs",
+                                         # v7 라인시트 구조 키(사진 id · 행거 모양 · 뒷판 경로)
+                                         "ref", "kind", "back"):
                 continue
             yield from strings(val, f"{path}.{k}")
     elif isinstance(o, list):

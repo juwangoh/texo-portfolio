@@ -465,6 +465,7 @@
       hudN.textContent = (stamped < 10 ? '0' : '') + stamped;
     }
     state.active = cur;
+    if (LS && cur === LS.idx && t.s === 0 && t.next === undefined) LS.open();   // v7 08.3 정지에 들어오면 폴더가 열림
     // §8c 딥 링크: 정지 구간에 들어오면 주소의 #id를 그 비트로 (기록은 쌓지 않음)
     var hid = atEnd ? 'ending' : (y >= M.finTop - M.vh * 0.5 ? 'finale' : (t.s === 0 && t.next === undefined ? p.id : ''));
     if (hid && state.ready && hid !== state.hash) { state.hash = hid; if (('#' + hid) !== location.hash) history.replaceState(null, '', '#' + hid); }
@@ -539,6 +540,7 @@
     var tag = (e.target && e.target.tagName) || '';
     if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;  // LENS 버튼은 기본 동작
+    if (tag === 'INPUT' || (e.target.closest && e.target.closest('[role="tablist"]'))) return;   // v7 시트 탭 · 비교 슬라이더
     var dir = 0;
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) dir = 1;
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) dir = -1;
@@ -729,6 +731,259 @@
     }
     if (loupe) loupe.classList.remove('is-on');
   }
+
+  /* ============================================================ v7 (docs/PLAN-v7.md §2 · §3 · §4-3 · §8 · §9) */
+  var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+  /* ---- 인트로 하프톤 TEXO (21st Halftone Wordmark Footer 구조를 바닐라로)
+     글자를 1배 마스크에 한 번 찍고, 칸마다 글자가 덮은 비율로 망점 크기를 정한다(면적 비례 → 크게 봐도 글자 가장자리 유지).
+     커서 근처 점은 스프링으로 커졌다가(관성, 약간 넘침) 떨어지면 돌아옴. 다 멈추면 루프도 멈춤.
+     터치 · 감속 모드 · 인쇄 · 롤이 아닌 모드는 정지 망점. 화면 밖이면 그리지 않음(IntersectionObserver) */
+  var HT = (function () {
+    var cv = document.getElementById('wm-dots');
+    if (!cv || !cv.getContext) return null;
+    var wm = cv.parentNode, intro = document.getElementById('top'), ctx = cv.getContext('2d');
+    var D = null, n = 0, W = 0, H = 0, dpr = 1, gap = 6, R = 110, px = -1e5, py = -1e5, raf = 0, vis = true, ok = false;
+    var PAD = 32, BK = 8;
+    var INK = [169, 188, 212], WARM = [237, 228, 211];   // --ind4(인디고 망점) → --ecru(커질수록 생지색)
+    var FILL = []; for (var b = 0; b <= BK; b++) { var k = b / BK; FILL.push('rgb(' + [0, 1, 2].map(function (j) { return Math.round(INK[j] + (WARM[j] - INK[j]) * k); }).join(',') + ')'); }
+    function live() { return mode === 'roll' && !isPrint && !mqReduce.matches && finePointer.matches; }
+    function layout() {
+      W = cv.offsetWidth; H = cv.offsetHeight;
+      if (!W || !H) return false;
+      dpr = isPrint ? 3 : Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var cs = getComputedStyle(wm), fs = parseFloat(cs.fontSize), word = wm.getAttribute('aria-label') || 'TEXO';
+      var m = document.createElement('canvas'); m.width = W; m.height = H;
+      var mc = m.getContext('2d', { willReadFrequently: true });
+      mc.font = cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily;
+      if ('letterSpacing' in mc && cs.letterSpacing !== 'normal') mc.letterSpacing = cs.letterSpacing;
+      var met = mc.measureText(word), asc = met.fontBoundingBoxAscent || fs * 0.9, des = met.fontBoundingBoxDescent || fs * 0.25;
+      var lh = parseFloat(cs.lineHeight); if (!lh) lh = wm.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      mc.fillStyle = '#000'; mc.textBaseline = 'alphabetic';
+      mc.fillText(word, PAD + (parseFloat(cs.paddingLeft) || 0), PAD + (parseFloat(cs.paddingTop) || 0) + (lh - (asc + des)) / 2 + asc);
+      var img = mc.getImageData(0, 0, W, H).data;
+      gap = Math.max(4, Math.min(9, fs / 20));
+      R = Math.max(70, fs * 0.8);
+      var cols = Math.ceil(W / gap), rows = Math.ceil(H / gap), tmp = [];
+      for (var gy = 0; gy < rows; gy++) for (var gx = 0; gx < cols; gx++) {
+        var sum = 0;
+        for (var sy = 0; sy < 3; sy++) for (var sx = 0; sx < 3; sx++) {
+          var x = Math.min(W - 1, Math.floor(gx * gap + (sx + 0.5) * gap / 3)), y = Math.min(H - 1, Math.floor(gy * gap + (sy + 0.5) * gap / 3));
+          sum += img[(y * W + x) * 4 + 3];
+        }
+        var cov = sum / (9 * 255);
+        if (cov < 0.06) continue;
+        tmp.push(gx * gap + gap / 2, gy * gap + gap / 2, Math.sqrt(cov) * gap * 0.56, 1, 0);   // 중심 x, y · 기본 반지름 · 배율 s · 속도 v
+      }
+      D = new Float32Array(tmp); n = tmp.length / 5;
+      return true;
+    }
+    function draw() {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      var on = live(), moving = false, R2 = R * R, j, b, k;
+      var bucket = [];
+      for (b = 0; b <= BK; b++) bucket.push([]);
+      for (var i = 0; i < n; i++) {
+        j = i * 5;
+        var s = D[j + 3], v = D[j + 4], t = 1;
+        if (on) {
+          var dx = D[j] - px, dy = D[j + 1] - py, d2 = dx * dx + dy * dy;
+          if (d2 < R2) { var f = 1 - Math.sqrt(d2) / R; t = 1 + 1.1 * f * f; }
+          v = (v + (t - s) * 0.14) * 0.76;   // 스프링 + 감쇠: 살짝 넘쳤다가 자리 잡음
+          s += v;
+          if (Math.abs(v) > 0.002 || Math.abs(s - t) > 0.002) moving = true; else { s = t; v = 0; }
+          D[j + 3] = s; D[j + 4] = v;
+        } else { s = 1; D[j + 3] = 1; D[j + 4] = 0; }
+        k = Math.max(0, Math.min(BK, Math.round((s - 1) / 1.1 * BK * 1.6)));
+        bucket[k].push(i);
+      }
+      for (b = 0; b <= BK; b++) {
+        var L = bucket[b]; if (!L.length) continue;
+        ctx.fillStyle = FILL[b];
+        ctx.beginPath();
+        for (var q = 0; q < L.length; q++) {
+          j = L[q] * 5;
+          var r = D[j + 2] * D[j + 3];
+          ctx.moveTo(D[j] + r, D[j + 1]);
+          ctx.arc(D[j], D[j + 1], r, 0, 6.2832);
+        }
+        ctx.fill();
+      }
+      return moving || (on && px > -1e4);
+    }
+    function loop() { raf = 0; if (!vis || !ok) return; if (draw()) raf = window.requestAnimationFrame(loop); }
+    function wake() { if (!raf && vis && ok) raf = window.requestAnimationFrame(loop); }
+    function build() {
+      root.classList.add('has-dots');   // 캔버스는 이 클래스가 있어야 크기가 생김
+      if (!layout()) { root.classList.remove('has-dots'); return; }
+      ok = true; draw();
+    }
+    function start() {
+      var go = function () { build(); };
+      if (document.fonts && document.fonts.load) document.fonts.load('700 100px Syncopate').then(go, go); else go();
+    }
+    intro.addEventListener('pointermove', function (e) {
+      if (!ok || e.pointerType !== 'mouse' || !live()) return;
+      var r = cv.getBoundingClientRect();
+      px = (e.clientX - r.left) * W / r.width; py = (e.clientY - r.top) * H / r.height;
+      wake();
+    }, { passive: true });
+    intro.addEventListener('pointerleave', function () { px = -1e5; py = -1e5; wake(); });
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { vis = es[0].isIntersecting; if (vis) wake(); }).observe(cv);
+    window.addEventListener('resize', function () { if (ok) { layout(); draw(); } }, { passive: true });
+    start();
+    return { rebuild: function () { if (ok) { layout(); draw(); } } };
+  })();
+
+  /* ---- 08.3 라인시트: 폴더 열림 → 레일 · 구분 필터 · 행거 흔들림(쓸기) · 선택(들어 올림 + 상세) · 코트 앞/뒤 비교
+     흔들림: 진자 스프링(약 0.9Hz, 감쇠 12%). 커서가 행거 중심선을 지나가면 그 속도만큼 각속도를 준다. 모두 멈추면 루프 정지 */
+  var LS = (function () {
+    var el = document.getElementById('ch-8-3');
+    if (!el) return null;
+    var tabs = Array.prototype.slice.call(el.querySelectorAll('.ls-tab'));
+    var lis = Array.prototype.slice.call(el.querySelectorAll('.ls-h'));
+    var btns = lis.map(function (li) { return li.querySelector('.ls-hb'); });
+    var card = document.getElementById('ls-card'), go = document.getElementById('ls-go');
+    var out = { g: document.getElementById('ls-dg'), n: document.getElementById('ls-dn'), p: document.getElementById('ls-dp'), c: document.getElementById('ls-dc'), m: document.getElementById('ls-dm') };
+    var stage = el.querySelector('.ls-stage');
+    var N2 = lis.length, th = new Float32Array(N2), om = new Float32Array(N2), lift = new Float32Array(N2), sel = -1, raf = 0, last = 0, opened = false, hold = false;
+    var W0 = 2 * Math.PI * 0.9, Z = 0.12, lastX = null, lastT = 0;
+    function still() { return mqReduce.matches || isPrint; }
+    btns.forEach(function (b, i) { b.style.transitionDelay = (520 + i * 40) + 'ms'; });
+    function paint(i) {
+      var l = lift[i], t = 'translate3d(0,' + (-14 * l).toFixed(2) + 'px,0) rotate(' + th[i].toFixed(3) + 'deg)';   // 들어 올림은 위로만(태그가 레일 띠 밖으로 나가지 않게)
+      btns[i].style.transform = (Math.abs(th[i]) < 0.001 && l < 0.001) ? '' : t;
+    }
+    function step(now) {
+      raf = 0;
+      var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016; last = now;
+      var busy = false;
+      for (var i = 0; i < N2; i++) {
+        var tg = i === sel ? 1 : 0;
+        if (i === sel) { th[i] *= 0.8; om[i] *= 0.6; }
+        var a = -W0 * W0 * th[i] - 2 * Z * W0 * om[i];
+        om[i] += a * dt; th[i] += om[i] * dt;
+        lift[i] += (tg - lift[i]) * (1 - Math.pow(0.001, dt));   // 약 0.3s에 들어 올림
+        if (Math.abs(th[i]) < 0.03 && Math.abs(om[i]) < 0.2) { th[i] = 0; om[i] = 0; } else busy = true;
+        if (Math.abs(lift[i] - tg) < 0.002) lift[i] = tg; else busy = true;
+        paint(i);
+      }
+      if (busy) raf = window.requestAnimationFrame(step); else last = 0;
+    }
+    function kick() { if (!raf && !still()) { last = 0; raf = window.requestAnimationFrame(step); } }
+    function snapAll() { for (var i = 0; i < N2; i++) { th[i] = 0; om[i] = 0; lift[i] = i === sel ? 1 : 0; paint(i); } }
+    stage.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse' || still()) return;
+      var now = performance.now(), x = e.clientX;
+      if (lastX !== null && now - lastT < 120) {
+        var vx = (x - lastX) / Math.max(8, now - lastT) * 1000;   // px/s
+        var lo = Math.min(lastX, x) - 6, hi = Math.max(lastX, x) + 6;
+        for (var i = 0; i < N2; i++) {
+          if (i === sel || lis[i].classList.contains('is-off')) continue;
+          var r = btns[i].getBoundingClientRect(), cx = r.left + r.width / 2;
+          if (cx >= lo && cx <= hi && e.clientY > r.top && e.clientY < r.bottom) { om[i] += Math.max(-70, Math.min(70, vx * 0.05)); }
+        }
+        kick();
+      }
+      lastX = x; lastT = now;
+    }, { passive: true });
+    stage.addEventListener('pointerleave', function () { lastX = null; });
+    function filter(f) {
+      tabs.forEach(function (t) { t.setAttribute('aria-pressed', t.getAttribute('data-f') === f ? 'true' : 'false'); });
+      lis.forEach(function (li) { li.classList.toggle('is-off', f !== '*' && li.getAttribute('data-g') !== f); });
+    }
+    tabs.forEach(function (t) { t.addEventListener('click', function () { filter(t.getAttribute('data-f')); }); });
+    function select(i, instant) {
+      if (sel === i) i = -1;
+      if (sel >= 0) { lis[sel].classList.remove('is-sel'); btns[sel].setAttribute('aria-pressed', 'false'); var ci = lis[sel].querySelector('.ls-cmp-in'); if (ci) ci.tabIndex = -1; }
+      sel = i;
+      card.classList.toggle('is-on', i >= 0);
+      if (i >= 0) {
+        var b = btns[i];
+        lis[i].classList.add('is-sel'); b.setAttribute('aria-pressed', 'true');
+        out.g.textContent = b.getAttribute('data-g'); out.n.textContent = b.getAttribute('data-name');
+        out.p.textContent = b.getAttribute('data-price'); out.c.textContent = b.getAttribute('data-cost'); out.m.textContent = b.getAttribute('data-mu');
+        go.setAttribute('href', '#ps-r-' + b.getAttribute('data-ref'));
+        var cmp = lis[i].querySelector('.ls-cmp-in');
+        if (cmp) { cmp.tabIndex = 0; cmp.value = 50; lis[i].style.setProperty('--c', '50%'); }
+      }
+      if (still() || instant) snapAll(); else kick();
+    }
+    btns.forEach(function (b, i) { b.addEventListener('click', function () { select(i); }); });
+    Array.prototype.forEach.call(el.querySelectorAll('.ls-cmp-in'), function (inp) {
+      inp.addEventListener('input', function () { inp.parentNode.style.setProperty('--c', inp.value + '%'); });
+    });
+    go.addEventListener('click', function () { var r = go.getAttribute('href').replace('#ps-r-', ''); if (PS) PS.open(r); });
+    function open() {
+      if (opened || hold) return;
+      opened = true;
+      el.classList.add('is-open');
+      if (still()) return;
+      setTimeout(function () {   // 덮개가 열린 뒤 행거가 하나씩 걸리며 흔들림
+        for (var i = 0; i < N2; i++) om[i] += (i % 2 ? -1 : 1) * (14 + (i * 7) % 11);
+        kick();
+      }, 650);
+    }
+    function close(keep) { opened = false; hold = !!keep; el.classList.remove('is-open'); }
+    return { el: el, idx: panels.indexOf(el), open: open, close: close, filter: filter, select: function (ref, instant) { for (var i = 0; i < N2; i++) if (lis[i].getAttribute('data-ref') === ref) { if (sel !== i) select(i, instant); return; } }, snap: snapAll };
+  })();
+
+  /* ---- 08.4 가격 표: 탭 2 · 머리 정렬(내림 ↔ 오름) · 행 펼침(원가 산식 + 메모, 한 번에 한 행) */
+  var PS = (function () {
+    var el = document.getElementById('ch-8-4');
+    if (!el) return null;
+    var tabs = Array.prototype.slice.call(el.querySelectorAll('.ps-tab'));
+    var pans = tabs.map(function (t) { return document.getElementById(t.getAttribute('aria-controls')); });
+    function tab(k, focus) {
+      tabs.forEach(function (t, i) { t.setAttribute('aria-selected', i === k ? 'true' : 'false'); t.tabIndex = i === k ? 0 : -1; pans[i].classList.toggle('is-hide', i !== k); });
+      if (focus) tabs[k].focus();
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { tab(i); });
+      t.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault(); e.stopPropagation();
+        tab((i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length, true);
+      });
+    });
+    tab(0);
+    var tables = Array.prototype.slice.call(el.querySelectorAll('.ps-tb'));
+    function pairs(tb) { return Array.prototype.slice.call(tb.querySelectorAll('tr.ps-r')).map(function (r) { return [r, r.nextElementSibling]; }); }
+    function expand(row, on) {
+      var tb = row.closest('table'), d = row.nextElementSibling, b = row.querySelector('.ps-ex');
+      if (on === undefined) on = !row.classList.contains('is-open');
+      if (on) pairs(tb).forEach(function (p) { if (p[0] !== row && p[0].classList.contains('is-open')) expand(p[0], false); });
+      row.classList.toggle('is-open', on); d.classList.toggle('is-open', on); b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    }
+    tables.forEach(function (tb) {
+      var body = tb.tBodies[0];
+      pairs(tb).forEach(function (p) {
+        p[0].addEventListener('click', function (e) { if (e.target.closest('.ps-ex') && e.detail === 0) { expand(p[0]); return; } expand(p[0]); });
+      });
+      Array.prototype.forEach.call(tb.querySelectorAll('.ps-sort'), function (sb) {
+        sb.addEventListener('click', function () {
+          var th0 = sb.parentNode, k = sb.getAttribute('data-k');
+          var dir = th0.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending';
+          Array.prototype.forEach.call(tb.querySelectorAll('th[aria-sort]'), function (h) { h.setAttribute('aria-sort', 'none'); });
+          th0.setAttribute('aria-sort', dir);
+          var ps = pairs(tb).sort(function (a, b) { var x = +a[0].getAttribute('data-' + k), y = +b[0].getAttribute('data-' + k); return (dir === 'descending' ? y - x : x - y) || (+a[0].getAttribute('data-i') - +b[0].getAttribute('data-i')); });
+          ps.forEach(function (p) { body.appendChild(p[0]); body.appendChild(p[1]); });
+        });
+      });
+    });
+    function open(ref, quiet) {
+      var row = document.getElementById('ps-r-' + ref);
+      if (!row) return;
+      tab(0); expand(row, true);
+      if (quiet) return;
+      row.classList.remove('is-hit'); void row.offsetWidth; row.classList.add('is-hit');
+    }
+    return { el: el, open: open, tab: tab, sort: function (k) { var b = el.querySelector('.ps-sort[data-k="' + k + '"]'); if (b) b.click(); } };
+  })();
+  window.__texoLS = LS; window.__texoPS = PS;   // tools/audit.html 캡처용(폴더 닫힘 · 선택 · 펼침)
+
 
   /* ---------------------------------------------------------- 시작 */
   window.addEventListener('scroll', onScroll, { passive: true });

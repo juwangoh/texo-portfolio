@@ -267,7 +267,8 @@ def won(n):
 
 
 def vis_price_map(v, coat_label, note=""):
-    MAX = 1_300_000
+    MAX = 1_300_000  # 경쟁사 최대 1,245,000(아워레가시 트러커)까지 들어가야 해서 유지
+    COAT = next(c for c in C["chapters"] if c.get("n") == 8)["price_range"]["rows"][-1]["p"][2]  # content.json 단일 소스
     rows = []
     shapes = {"a": "pd-a", "b": "pd-b", "c": "pd-c"}
     for r in v["rows"]:
@@ -284,8 +285,8 @@ def vis_price_map(v, coat_label, note=""):
         )
     rows.append(
         f'<li class="prow is-coat"><p class="prow-item">{esc(coat_label)}</p>'
-        f'<div class="paxis"><span class="pd pd-coat" style="--x:{1290000/MAX:.4f}">'
-        f'<b class="num">₩1,290,000</b></span></div></li>'
+        f'<div class="paxis"><span class="pd pd-coat" style="--x:{COAT/MAX:.4f}">'
+        f'<b class="num">₩{COAT:,}</b></span></div></li>'
     )
     lg = v["legend"]
     legend = (
@@ -820,7 +821,7 @@ def intro(i, m):
   <p class="intro-by band band-top"><span class="b1 nw">{esc(m['author'])}</span><span class="fsep"> · </span><span class="b2 nw">{esc(m['course'])}</span><span class="fsep"> · </span><span class="b3 nw num">{esc(m['term'])}</span></p>
   {q}
   <div class="intro-mark">
-    <p class="wordmark" aria-label="{esc(i['wordmark'])}">{esc(i['wordmark'])}</p>
+    <p class="wordmark" aria-label="{esc(i['wordmark'])}">{esc(i['wordmark'])}{HALFTONE}</p>
     <p class="intro-sub num">{esc(i['sub'])}</p>
     <p class="intro-line">{esc(i['line'])}</p>
   </div>
@@ -832,7 +833,7 @@ def intro(i, m):
 
 
 # 지표 → 근거 챕터 (메인 검수 지시)
-KPI_CH = {"10억": 7, "25": 7, "7,440": 7, "80.8%": 8}
+KPI_CH = {"10억": 7, "25": 7, "7,520": 7, "64.6%": 8}
 
 
 def glance(g):
@@ -977,6 +978,203 @@ def lightbox():
 </dialog>"""
 
 
+# ---------------------------------------------------------------- v7 08.3 라인시트 · 08.4 가격 표 (docs/PLAN-v7.md §2 · §3 · §4-3 · §8 · §9)
+# 수치는 content.json line_sheet.styles(엑셀 2번 시트 + PLAN §3 수정: 코트 원가 W13 247,600, 블랙 → X 레이저 스트레이트)에서 계산한다.
+# 원가 = 요척 × 원단 단가 + 부자재 + 임가공 (코트는 W13 지시서 원가 cost 그대로), 계산 판매가 = 원가 ÷ 목표 원가율, 마크업률 = (판매가 − 원가) ÷ 판매가
+def st_cost(s):
+    return s["cost"] if s.get("cost") else round(s["yd"] * s["fab"] + s["trim"] + s["cmt"])
+
+
+def st_calc(s):
+    return st_cost(s) / s["target"]
+
+
+def st_mu(s):
+    return (s["price"] - st_cost(s)) / s["price"]
+
+
+def pct(x, d=1):
+    return f"{x * 100:.{d}f}%"
+
+
+def yd_txt(v):
+    return "—" if v is None else f"{v:.1f}"
+
+
+def won_txt(v):
+    return "—" if v is None else f"{round(v):,}"
+
+
+def st_formula(s):
+    if s.get("cost"):
+        return f"W13 생산지시서 원가 = {s['cost']:,}"
+    return f"{s['yd']:.1f}yd × {s['fab']:,} + {s['trim']:,} + {s['cmt']:,} = {st_cost(s):,}"
+
+
+# 행거 길이(레일에서 늘어지는 비율): 팬츠 · 코트 1.0 기준
+KIND_H = {"pants": 1.0, "coat": 1.0, "jacket": .62, "shirt": .72, "sweat": .58, "tee": .5, "tote": .58, "cap": .24}
+KIND_A = {"pants": .42, "coat": .87, "jacket": .95, "shirt": .95, "sweat": 1.0, "tee": 1.17, "tote": .75, "cap": 1.5}   # 사진이 없을 때 도식 비율
+# 행거 모양: 어깨 삼각 / 바지 집게 바 / 고리만
+HANGER = {
+    "top": '<path d="M40 2c-4 0-6 3-6 6s3 5 6 5v7L5 36h70L40 20"/>',
+    "bar": '<path d="M40 2c-4 0-6 3-6 6s3 5 6 5v13M10 26h60M14 26v8M66 26v8"/>',
+    "hook": '<path d="M40 2c-4 0-6 3-6 6s3 5 6 5v21"/>',
+}
+KIND_HANGER = {"pants": "bar", "tote": "hook", "cap": "hook"}
+# 사진이 아직 없는 스타일: 같은 자리에 도식(작업지시서 선화 톤). 원본이 생기면 build_assets.py가 사진으로 바꿈
+SKETCH = {
+    "sweat": '<svg class="ls-sk" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M36 6c4 5 24 5 28 0l22 10 10 34-12 4-6-18v58H22V36l-6 18-12-4L14 16z"/><path d="M36 6c3 9 25 9 28 0M22 86h56M40 6v4M60 6v4"/></svg>',
+    "pants": '<svg class="ls-sk" viewBox="0 0 42 100" aria-hidden="true" focusable="false"><path d="M4 2h34l3 96H25L21 30 17 98H1z"/><path d="M4 8h34M21 8v22"/></svg>',
+}
+
+
+def ls_img(s):
+    """행거 사진(-t 480 / 900 srcset). 없으면 도식"""
+    ref = s["ref"]
+    if s.get("img"):
+        w, h = img_size(s["img"])
+        bw, bh = img_size(s["back"]) if s.get("back") else (w, h)
+        back = (f'<span class="ls-back"><img src="{esc(s["back"])}" alt="{esc(C["finale"]["back"]["alt"])}" width="{bw}" height="{bh}" loading="lazy" decoding="async"></span>'
+                if s.get("back") else "")
+        return (w / h, f'<img class="ls-img" src="{esc(s["img"])}" alt="{esc(s["alt"])}" width="{w}" height="{h}" loading="lazy" decoding="async">{back}')
+    t = f"assets/img/refs/{ref}-t.webp"
+    if (ROOT / t).exists():
+        w, h = img_size(t)
+        return (w / h, f'<img class="ls-img" src="{t}" srcset="{t} {w}w, assets/img/refs/{ref}.webp {round(w * 900 / max(w, h))}w" sizes="180px" '
+                       f'alt="{esc(s["alt"])}" width="{w}" height="{h}" loading="lazy" decoding="async">')
+    return (KIND_A.get(s["kind"], 1.0), f'<span class="ls-img ls-ph" role="img" aria-label="{esc(s["alt"])}">{SKETCH.get(s["kind"], SKETCH["sweat"])}</span>')
+
+
+def line_sheet(L, step, lot):
+    styles = L["styles"]
+    order = L["group_order"]
+    cnt = {g: sum(1 for s in styles if s["g"] == g) for g in order}
+    tabs = [f'<button class="ls-tab" type="button" aria-pressed="true" data-f="*">{esc(L["all"])} <span class="num">{len(styles)}</span></button>']
+    tabs += [f'<button class="ls-tab" type="button" aria-pressed="false" data-f="{esc(g)}">{esc(g)} <span class="num">{cnt[g]}</span></button>' for g in order]
+    # 레일 순서: 구분별 묶음, 묶음 안은 긴 하의와 넓은 상의를 번갈아(옆 행거와 덜 겹치게)
+    groups = []
+    for g in order:
+        sts = [s for s in styles if s["g"] == g]
+        lo = [s for s in sts if s["kind"] in ("pants", "coat")]
+        hi = [s for s in sts if s["kind"] not in ("pants", "coat")]
+        seq = []
+        while lo or hi:
+            if lo:
+                seq.append(lo.pop(0))
+            if hi:
+                seq.append(hi.pop(0))
+        lis = []
+        for s in seq:
+            a, im = ls_img(s)
+            hg = HANGER[KIND_HANGER.get(s["kind"], "top")]
+            cost, mu = st_cost(s), st_mu(s)
+            coat = s["kind"] == "coat"
+            cmp = ""
+            if coat and s.get("back"):
+                fa, fb = L["compare"]
+                cmp = (f'<span class="ls-cmp" aria-hidden="true"><i class="ls-cmp-h"></i><span class="ls-cmp-l num">{esc(fa)}</span><span class="ls-cmp-r num">{esc(fb)}</span></span>'
+                       f'<input class="ls-cmp-in" type="range" min="0" max="100" value="50" aria-label="{esc(fa)} ↔ {esc(fb)}" tabindex="-1">')
+            lis.append(
+                f'<li class="ls-h{" ls-h--coat" if coat else ""}" data-g="{esc(s["g"])}" data-ref="{esc(s["ref"])}" style="--a:{a:.3f};--kf:{KIND_H.get(s["kind"], .7)}">'
+                f'<button class="ls-hb" type="button" aria-pressed="false" data-ref="{esc(s["ref"])}" data-g="{esc(s["g"])}" data-name="{esc(s["name"])}" '
+                f'data-price="{s["price"]:,}" data-cost="{cost:,}" data-mu="{pct(mu)}">'
+                f'<svg class="ls-hg" viewBox="0 0 80 40" aria-hidden="true" focusable="false">{hg}</svg>'
+                f'<span class="ls-g">{im}</span><i class="ls-str" aria-hidden="true"></i>'
+                f'<span class="ls-tag"><span class="ls-tag-g num">{esc(s["g"])}</span><span class="ls-tag-p num">{s["price"]:,}</span></span></button>{cmp}</li>'
+            )
+        groups.append(f'<li class="ls-grp" data-g="{esc(g)}"><ol class="ls-row">{"".join(lis)}</ol></li>')
+    k = L["stat_k"]
+    card = (
+        f'<div class="ls-card" id="ls-card"><p class="ls-hint">{esc(L["hint"])}</p>'
+        f'<div class="ls-d"><p class="ls-dk"><span class="ls-dg num" id="ls-dg"></span><span class="ls-dn" id="ls-dn"></span></p>'
+        f'<dl class="ls-ds"><div><dt>{esc(k[0])}</dt><dd class="num" id="ls-dp"></dd></div><div><dt>{esc(k[1])}</dt><dd class="num" id="ls-dc"></dd></div>'
+        f'<div><dt>{esc(k[2])}</dt><dd class="num" id="ls-dm"></dd></div></dl>'
+        f'<a class="ls-go" id="ls-go" href="#ch-8-4">{esc(L["go"])} <svg viewBox="0 0 40 12" aria-hidden="true" focusable="false"><path d="M0 6H37M31 1l6 5-6 5"/></svg></a></div></div>'
+    )
+    folder = (f'<div class="ls-folder" id="ls-folder" aria-hidden="true"><div class="ls-lid"><span class="ls-lid-t num">{esc(L["folder"])}</span>'
+              f'<i class="ls-lid-x">{X_SVG}</i><em></em></div></div>')
+    return f"""
+<section class="panel ch ls" id="ch-8-3" data-beat data-sub="8.3" data-sig="none" data-w="1.0" data-tone="tile" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="paper" data-r="tile" style="--ql:1" aria-labelledby="q-8-3">
+  {bands(step_label(step), lot)}
+  <h2 class="q" id="q-8-3">{esc(L['title'])}</h2>
+  <div class="ls-tabs" role="group" aria-label="구분">{''.join(tabs)}</div>
+  {card}
+  <div class="ls-stage overlap-ok"><div class="ls-rail" aria-hidden="true"></div><ol class="ls-grps">{''.join(groups)}</ol>{folder}</div>
+  {sec('08.3', L['label'])}
+</section>"""
+
+
+CHEV = '<svg class="ps-chev" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3"/></svg>'
+SORT_I = '<svg class="ps-si" viewBox="0 0 10 12" aria-hidden="true" focusable="false"><path d="M5 1v10M1.5 7.5L5 11l3.5-3.5"/></svg>'
+
+
+def ps_th(label, key=None, cls=""):
+    if key:
+        return f'<th class="{cls}" aria-sort="none"><button class="ps-sort" type="button" data-k="{key}">{esc(label)}{SORT_I}</button></th>'
+    return f'<th class="{cls}">{esc(label)}</th>'
+
+
+def price_sheet(P, L, step, lot):
+    H = P["head"]
+    styles = L["styles"]
+    # 열: 0 스타일 1 품목 2 가격대 3 요척 4 원단 단가 5 부자재 6 임가공 7 원가 8 목표 원가율 9 계산 판매가 10 최종 판매가 11 마크업률
+    sortk = {7: "cost", 10: "price", 11: "mu"}
+    ths = []
+    for i, h in enumerate(H):
+        cls = ("n" if i >= 3 else "") + (" hl" if i == 10 else "")
+        ths.append(ps_th(h, sortk.get(i), cls.strip()))
+    rows = []
+    for k, s in enumerate(styles):
+        cost, mu = st_cost(s), st_mu(s)
+        cells = [
+            f'<td class="ps-name"><button class="ps-ex" type="button" aria-expanded="false" aria-controls="ps-d-{s["ref"]}">{CHEV}<span>{esc(s["name"])}</span></button></td>',
+            f'<td data-k="{esc(H[1])}">{esc(s["item"])}</td>', f'<td data-k="{esc(H[2])}">{esc(s["band"])}</td>',
+            f'<td class="n num" data-k="{esc(H[3])}">{yd_txt(s["yd"])}</td>', f'<td class="n num" data-k="{esc(H[4])}">{won_txt(s["fab"])}</td>',
+            f'<td class="n num" data-k="{esc(H[5])}">{won_txt(s["trim"])}</td>', f'<td class="n num" data-k="{esc(H[6])}">{won_txt(s["cmt"])}</td>',
+            f'<td class="n num ps-key" data-k="{esc(H[7])}">{cost:,}</td>', f'<td class="n num" data-k="{esc(H[8])}">{pct(s["target"], 0)}</td>',
+            f'<td class="n num" data-k="{esc(H[9])}">{round(st_calc(s)):,}</td>', f'<td class="n num hl ps-key" data-k="{esc(H[10])}">{s["price"]:,}</td>',
+            f'<td class="n num ps-key" data-k="{esc(H[11])}">{pct(mu)}</td>',
+        ]
+        rows.append(f'<tr class="ps-r" id="ps-r-{s["ref"]}" data-i="{k}" data-cost="{cost}" data-price="{s["price"]}" data-mu="{mu:.5f}">{"".join(cells)}</tr>'
+                    f'<tr class="ps-d" id="ps-d-{s["ref"]}"><td colspan="{len(H)}"><span class="ps-dk">{esc(P["formula_k"])}</span> <span class="ps-f num">{esc(st_formula(s))}</span>'
+                    f'<span class="ps-dk">{esc(P["memo_k"])}</span> <span class="ps-m">{esc(s["memo"])}</span></td></tr>')
+    t1 = f'<table class="tb ps-tb" id="ps-tb1"><thead><tr>{"".join(ths)}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    Cp = P["competitor"]
+    ch = Cp["head"]
+    cth = [ps_th(ch[0])] + [ps_th(h, "texo" if i == 1 else None, "n" + (" hl" if i == 1 else "")) for i, h in enumerate(ch) if i] 
+    cth[-1] = ps_th(ch[-1], "vs", "n")
+    crow = []
+    for k, r in enumerate(Cp["rows"]):
+        vals = [r[x] for x in ("a", "b", "c") if r.get(x)]
+        avg = sum(vals) / len(vals)
+        vs = r["texo"] / avg - 1
+        rid = f"ps-c{k}"
+        cells = [f'<td class="ps-name"><button class="ps-ex" type="button" aria-expanded="false" aria-controls="{rid}-d">{CHEV}<span>{esc(r["item"])}</span></button></td>',
+                 f'<td class="n num hl ps-key" data-k="{esc(ch[1])}">{r["texo"]:,}</td>']
+        cells += [f'<td class="n num" data-k="{esc(ch[2 + j])}">{won_txt(r.get(x))}</td>' for j, x in enumerate(("a", "b", "c"))]
+        cells += [f'<td class="n num" data-k="{esc(ch[5])}">{round(avg):,}</td>',
+                  f'<td class="n num ps-key" data-k="{esc(ch[6])}">{"+" if vs > 0 else "−"}{abs(vs) * 100:.1f}%</td>']
+        crow.append(f'<tr class="ps-r" id="{rid}" data-i="{k}" data-texo="{r["texo"]}" data-vs="{vs:.5f}">{"".join(cells)}</tr>'
+                    f'<tr class="ps-d" id="{rid}-d"><td colspan="{len(ch)}"><span class="ps-dk">{esc(P["memo_k"])}</span> <span class="ps-m">{esc(r["memo"])}</span></td></tr>')
+    t2 = (f'<table class="tb ps-tb ps-tb2" id="ps-tb2"><thead><tr>{"".join(cth)}</tr></thead><tbody>{"".join(crow)}</tbody></table>'
+          f'<p class="ps-note">{esc(Cp["strategy"])}</p><p class="ps-note ps-src">{esc(Cp["source"])}</p>')
+    tabs = (f'<div class="ps-tabs" role="tablist">'
+            f'<button class="ps-tab" type="button" role="tab" id="ps-t1" aria-selected="true" aria-controls="ps-p1">{esc(P["tabs"][0])} <span class="num">{len(styles)}</span></button>'
+            f'<button class="ps-tab" type="button" role="tab" id="ps-t2" aria-selected="false" aria-controls="ps-p2" tabindex="-1">{esc(P["tabs"][1])} <span class="num">{len(Cp["rows"])}</span></button></div>')
+    return f"""
+<section class="panel ch ps" id="ch-8-4" data-beat data-sub="8.4" data-sig="none" data-w="1.0" data-tone="tile" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="paper" data-r="paper" style="--ql:1" aria-labelledby="q-8-4">
+  {bands(step_label(step), lot)}
+  <h2 class="q" id="q-8-4">{esc(P['title'])}</h2>
+  {tabs}
+  <div class="ps-body overlap-ok"><div class="ps-p" id="ps-p1" role="tabpanel" aria-labelledby="ps-t1">{t1}</div><div class="ps-p ps-p2" id="ps-p2" role="tabpanel" aria-labelledby="ps-t2">{t2}</div></div>
+  {sec('08.4', P['label'])}
+</section>"""
+
+
+# ---------------------------------------------------------------- v7 인트로 하프톤 워드마크 (21st Halftone Wordmark Footer 구조, 바닐라 재구현은 main.js)
+HALFTONE = '<canvas class="wm-dots" id="wm-dots" aria-hidden="true"></canvas>'
+
+
 def build():
     m = C["meta"]
     chs = C["chapters"]
@@ -1001,6 +1199,10 @@ def build():
         panels.append(chapter(c, coat_label))
         if c.get("price_range"):
             panels.append(sub_beat(c))  # v4 08.2
+            if C.get("line_sheet"):
+                panels.append(line_sheet(C["line_sheet"], c["step"], c["lot"]))  # v7 08.3
+                if C.get("price_sheet"):
+                    panels.append(price_sheet(C["price_sheet"], C["line_sheet"], c["step"], c["lot"]))  # v7 08.4
     if C.get("md_targets"):
         panels.append(targets(C["md_targets"]))
         if C["md_targets"].get("sim"):
