@@ -1,7 +1,7 @@
 {
   "_note": "사용자 검토용 단일 소스. 수치는 brief.md 6-3과 Figma master page 원문 기준. 작은따옴표 금지, 강조는 **굵게**(볼드+루미너스 블루로 렌더).",
   "meta": {
-    "title": "TEXO — 짜고, 자르고, 새긴다",
+    "title": "TEXO — WEAVE · CUT · MARK",
     "author": "오주왕",
     "school": "영남대학교 산업디자인 · 의류패션디자인 복수전공",
     "course": "패션머천다이징및실습",
@@ -16,7 +16,7 @@
     "wordmark": "TEXO",
     "sub": "WEAVE · CUT · MARK",
     "line": "20대를 위한 소재실험형 데님 브랜드",
-    "hint": "SCROLL →",
+    "hint": "SCROLL ↓",
     "process": [
       "정보",
       "STP",
@@ -38,7 +38,7 @@
       "kind": "number",
       "step": "정보",
       "title": "시장 분석",
-      "question": "시장은 줄지만, 작은 브랜드에는 기회가 있다",
+      "question": "시장 축소 · 작은 브랜드 기회",
       "figure": {
         "value": "48.4 → 44.5",
         "unit": "조 원",
@@ -133,7 +133,7 @@
       "bridge": true,
       "text": "고해상도 레이저 가공이 있어서, TEXO는 워싱 대신 **레이저**로 새긴다.",
       "laser": {
-        "title": "워싱 대신 레이저로 새긴다",
+        "title": "워싱 없음 · 레이저 각인",
         "body": "기존 워싱은 청바지 한 벌에 70~100L의 물과 과망간산칼륨 같은 약품을 쓴다. 레이저는 물과 약품 없이 원단 표면만 태워 무늬를 낸다. 그래서 200장 단위 소량 생산에서도 패널 경계를 따라 같은 무늬를 똑같이 반복할 수 있다.",
         "compare": [
           {
@@ -183,7 +183,7 @@
       "kind": "map",
       "step": "STP",
       "title": "타깃 · 포지셔닝",
-      "question": "가치는 알지만, 가격이 구매를 막는다",
+      "question": "가치 인지 · 가격 장벽",
       "figure": {
         "value": "66% → 39%",
         "unit": "",
@@ -248,7 +248,7 @@
       "kind": "visual",
       "step": "BI",
       "title": "브랜드 네임",
-      "question": "texo, 라틴어로 나는 짠다",
+      "question": "브랜드 네임 · 어원",
       "figure": {
         "value": "texo",
         "unit": "",
@@ -279,7 +279,7 @@
       "kind": "visual",
       "step": "BI",
       "title": "시그니처",
-      "question": "X는 밑단을 접어야 보인다",
+      "question": "시그니처 · 밑단 안쪽",
       "figure": {
         "value": "X",
         "unit": "",
@@ -331,7 +331,7 @@
       "kind": "visual",
       "step": "시즌 맵",
       "title": "시즌 콘셉트",
-      "question": "AW27-28, 안쪽을 겉으로",
+      "question": "시즌 테마 · 안쪽을 겉으로",
       "figure": {
         "value": "INSIDE OUT",
         "unit": "",
@@ -357,7 +357,7 @@
       "kind": "visual",
       "step": "시즌 맵",
       "title": "컬러 · 소재",
-      "question": "인디고 65, 에크루 27, 블루 8",
+      "question": "겉은 인디고 · 안은 에크루",
       "figure": {
         "value": "65 · 27 · 8",
         "unit": "%",
@@ -400,7 +400,7 @@
       "kind": "number",
       "step": "상품구성",
       "title": "상품구성",
-      "question": "25스타일 · 7,520장 · 10억",
+      "question": "상품구성 · N/BASIC 확대",
       "figure": {
         "value": "25 STYLES · 7,520 PCS",
         "unit": "",
@@ -504,7 +504,7 @@
       "kind": "number",
       "step": "가격",
       "title": "가격 전략",
-      "question": "풀카운트의 절반, 브론슨보다 15~47% 위",
+      "question": "가격 포지션 · 수입과 복각 사이",
       "figure": {
         "value": "−53 ~ −68%",
         "unit": "",
@@ -623,7 +623,7 @@
       "kind": "visual",
       "step": "생산",
       "title": "대표상품",
-      "question": "LOT S-001, 50장만",
+      "question": "대표상품 · 데님 초어 코트",
       "figure": {
         "value": "50",
         "unit": "PCS",
@@ -639,7 +639,7 @@
       "source": "W13 작업지시서",
       "lens": "10강 작업지시서 항목(도식화 · 스펙 · 부자재 · 혼용률 · 수량 · 원가)을 한 장에 채웠다.",
       "selection": {
-        "title": "왜 이 코트인가",
+        "title": "선정 이유 · 세 기술",
         "rows": [
           "짜기(셀비지 X), 자르기(7패널), 새기기(레이저) 세 기술이 모두 들어간 유일한 아이템",
           "시즌 테마 INSIDE OUT에 맞게 7패널 시접을 전부 겉으로 꺼냈다",
@@ -820,7 +820,7 @@
     ]
   },
   "md_targets": {
-    "title": "출시 첫 시즌, 숫자로 정한 목표",
+    "title": "출시 첫 시즌 · MD 목표치",
     "lead": "업계 기준을 찾고, 그 옆에 TEXO 첫 시즌의 목표를 세웠다.",
     "rows": [
       {

@@ -2,190 +2,66 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>layout audit</title>
-<style>html,body{margin:0;overflow:hidden;background:#1F2F4A}iframe{border:0;display:block}#out{position:absolute;left:-9999px}</style>
+<title>layout audit (v8 세로)</title>
+<style>html,body{margin:0;background:#1F2F4A;color:#EDE4D3;font:13px/1.5 system-ui}iframe{border:0;display:block}#out{margin:0;padding:12px;white-space:pre-wrap}</style>
 </head>
 <body>
 <iframe id="f" title="audit"></iframe>
-<pre id="out"></pre>
+<pre id="out">검사 중…</pre>
 <script>
-/* 레이아웃 점검용 (배포 무관). 사용:
-   chrome --headless --window-size=W,H --dump-dom  "http://localhost:PORT/tools/audit.html?w=W&h=H&beat=3"
-   chrome --headless --window-size=W,H --screenshot "...same url..."
-   beat: 0..N-1 (롤 비트), fin0.5 (피날레 진행도), end, top, or y=PX · f=비트 안 위치 · lens=1 · hem=hover|focus|click|key
-   v2: .overlap-ok 안의 요소(타일 걸침·사진 블리드)는 의도된 겹침이라 위·아래 안전 여백과 글-비주얼 겹침 검사에서 뺀다.
-       롤 모드에서 beat를 주면 그 패널의 글·비주얼이 화면 밖으로 나갔는지(offscreen)도 본다. */
+/* v8 세로 레이아웃 점검 (배포 무관). 페이지 전체를 한 번에 펼쳐(모션 끔) 본다.
+   사용: chrome --headless=new --allow-file-access-from-files --window-size=W,900 --virtual-time-budget=8000 --dump-dom "file:///.../tools/audit.html?w=W"
+         결과는 #out(JSON). 브라우저로 열면 화면에 그대로 보인다.
+   검사 1 가로 넘침: main · footer 안 요소가 문서 폭을 넘는지 (의도된 가로 스크롤 · 잘림 영역은 제외)
+   검사 2 글자 겹침: 같은 섹션 안 글자 줄(텍스트 노드가 있는 잎 요소)끼리 사각형이 2px 넘게 겹치는지.
+          .overlap-ok(콜라주) · 차트 · 지도 · 하프톤 · 행거 무대는 의도된 겹침이라 뺀다.
+   검사 3 섹션 위 간격: 각 섹션 padding-top이 데스크톱 160 / 모바일 96 이상인지 */
 var q = new URLSearchParams(location.search);
 var W = +q.get('w') || 1440, H = +q.get('h') || 900;
 var f = document.getElementById('f');
 f.width = W; f.height = H; f.style.width = W + 'px'; f.style.height = H + 'px';
-// v5.1 hash=ID: 해시를 붙여 새로 열고(스크롤은 페이지에 맡김) 3초 뒤 그 비트가 정지 위치에 있는지 기록
-var HASH = q.get('hash');
-f.src = '../index.html' + (HASH ? '?v=' + Date.now() + '#' + HASH : '');
-f.onload = HASH ? function () { setTimeout(deepCheck, 3200); } : function () { setTimeout(go, 400); };
-function deepCheck() {
-  var win = f.contentWindow, doc = f.contentDocument, el = doc.getElementById(HASH);
-  var p = el && (el.closest('[data-beat]') || el), r = p ? p.getBoundingClientRect() : null;
-  var tr = doc.getElementById('track').style.transform, st = doc.getElementById('stage');
-  document.getElementById('out').textContent = JSON.stringify({ id: HASH, scrollY: Math.round(win.scrollY), left: r ? Math.round(r.left) : null, w: r ? Math.round(r.width) : null,
-    track: tr, stageScrollLeft: st.scrollLeft, isIn: p ? p.classList.contains('is-in') : null, hash: win.location.hash, vw: win.innerWidth });
-}
-
-function pageTop(el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; }
-
+f.src = '../index.html?audit';
+f.onload = function () { setTimeout(go, 600); };
+var SKIP = '.overlap-ok, .ls-grp, .ls-stage, .ps-body, .ht, .ft-mark, .hero-word, .hero-win, .bars-list, .pmap-plot, .price, .ladder, .etym, .hem, .cmp, .sr, .fsep, .lb, .nav, .srail, .skip, .rgrid-cells';
 function go() {
   var win = f.contentWindow, doc = f.contentDocument;
-  var roll = doc.getElementById('roll');
-  var panels = [].slice.call(doc.querySelectorAll('[data-beat]'));
-  var N = panels.length, vh = win.innerHeight;
-  var S = roll.offsetHeight - vh, rt = pageTop(roll);
-  var b = q.get('beat') || 'top', y = 0;
-  var fr = q.get('f') !== null ? +q.get('f') : 0.5;  // v3: 비트 안 위치(0.2 = 정지 시작, 0.8 = 정지 끝)
-  if (q.get('lens')) doc.documentElement.classList.add('lens');  // v3: 강의 렌즈 켠 상태
-  if (/^\d+$/.test(b)) { var i = +b; y = i === 0 && fr === 0.5 ? rt : (win.__texoY ? win.__texoY(i, fr) : rt + ((i + fr) / N) * S); }  // v5.1 비트 길이(data-len) 반영
-  else if (b.indexOf('fin') === 0) { var fe = doc.getElementById('finale'); y = pageTop(fe) + (fe.offsetHeight - vh) * parseFloat(b.slice(3)); }
-  else if (b === 'end') { y = pageTop(doc.getElementById('ending')); }
-  else if (b.indexOf('y=') === 0) { y = +b.slice(2); }
-  if (!doc.documentElement.classList.contains('is-roll') && /^\d+$/.test(b)) {
-    y = pageTop(panels[+b]);
-  }
-  win.scrollTo(0, y);
-  win.dispatchEvent(new Event('load'));  // 헤드리스 --dump-dom에서는 rAF가 안 돌아 load 핸들러로 measure()+update() 직접 실행
-  // v3.1: hem=hover|focus|click|key → Ch4 밑단 토글을 직접 일으킨 뒤 점검·캡처 (결과 JSON의 hem에 aria-pressed, --fold)
-  var hm = q.get('hem'), he = doc.getElementById('hem');
-  if (hm && he) setTimeout(function () {
-    if (hm === 'hover') he.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }));
-    else if (hm === 'focus') he.focus({ preventScroll: true });
-    else if (hm === 'click') he.click();
-    else if (hm === 'key') he.dispatchEvent(new win.KeyboardEvent('keydown', { key: q.get('key') || ' ', bubbles: true, cancelable: true }));
-  }, 300);
-  // v5: lb=1 → 현재 비트의 첫 원본 장표 썸네일을 눌러 라이트박스 열기, loupe=x,y → 생산지시서 위 돋보기(비율 좌표)
-  if (q.get('lb')) setTimeout(function () { var bt = panels[+b] && panels[+b].querySelector('.rail-b, .sheet-b'); if (bt) bt.click(); }, 900);
-  if (q.get('loupe')) setTimeout(function () {
-    var im = doc.querySelector('.sheet-b img'), r = im.getBoundingClientRect(), xy = q.get('loupe').split(',');
-    im.dispatchEvent(new win.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true, clientX: r.left + r.width * +xy[0], clientY: r.top + r.height * +xy[1] }));
-  }, 1200);
-  // v7: ls=closed(08.3 폴더 닫힌 채) · sel=b1(행거 선택) · lsf=BASIC(구분 필터) · ps=b1(가격 표 행 펼침) · pst=1(경쟁사 탭) · pss=price(정렬) · hx=0.2,0.2(인트로 망점 위 커서)
-  var LS = win.__texoLS, PS = win.__texoPS;
-  // still=1 → 전환 없이 최종 상태로(헤드리스 스크린샷은 조작 뒤 전환 시계가 멈춰 중간 프레임이 찍힘)
-  if (q.get('still')) { var st = doc.createElement('style'); st.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }'; doc.head.appendChild(st); }
-  if (q.get('ls') === 'closed' && LS) { LS.close(true); setTimeout(function () { LS.close(true); }, 500); }
-  if (q.get('lsf') && LS) setTimeout(function () { LS.filter(q.get('lsf')); }, 2900);
-  if (q.get('sel') && LS) setTimeout(function () { LS.select(q.get('sel'), true); }, +(q.get('selt') || 3000));
-  if (PS && q.get('pst')) setTimeout(function () { PS.tab(+q.get('pst')); }, 2900);
-  if (PS && q.get('pss')) setTimeout(function () { PS.sort(q.get('pss')); }, 2950);
-  if (PS && q.get('ps')) setTimeout(function () { PS.open(q.get('ps'), true); }, 3000);
-  if (q.get('hx')) setTimeout(function () {
-    var it = doc.getElementById('top'), xy = q.get('hx').split(','), r = doc.getElementById('wm-dots').getBoundingClientRect();
-    it.dispatchEvent(new win.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true, clientX: r.left + r.width * +xy[0], clientY: r.top + r.height * +xy[1] }));
-  }, 1500);
-  var late = ['sel', 'lsf', 'ps', 'pst', 'pss'].some(function (k) { return q.get(k); });   // v7 조작 뒤에 점검
-  setTimeout(function () { win.dispatchEvent(new Event('load')); audit(win, doc); }, late ? 3800 : 2600);
-}
-
-function audit(win, doc) {
-  var isRoll = doc.documentElement.classList.contains('is-roll');
-  var vw = doc.documentElement.clientWidth, vh = win.innerHeight;
-  var probs = [];
-  // v3.1: 세로 HUD 자리(LOT · LENS · 과정 · X 카운터). 정지한 비트의 글·사진·차트가 이 글자들 12px 안으로 들어오면 hud-col
-  var hudRects = !isRoll ? [] : [].map.call(doc.querySelectorAll('#hud-lot, #lens-btn, #hud-proc li, .hud-count'), function (e) {
-    var r = e.getBoundingClientRect(), cs = getComputedStyle(e), pe = getComputedStyle(e.parentNode);
-    return (r.width && r.height && cs.opacity !== '0' && pe.opacity !== '0' && (e.textContent.trim() || e.id === 'lens-btn')) ? { n: (e.id || e.className || e.textContent).toString().trim().slice(0, 12), l: r.left - 12, r: r.right + 12, t: r.top - 12, b: r.bottom + 12 } : null;
-  }).filter(Boolean);
-  for (var hi = 0; hi < hudRects.length; hi++) for (var hj = hi + 1; hj < hudRects.length; hj++) {
-    var A = hudRects[hi], B = hudRects[hj];
-    if (/hud-lot|lens-btn|hud-count/.test(A.n + B.n) && A.t + 12 < B.b - 12 + 16 && B.t + 12 < A.b - 12 + 16 && !(A.n.length < 4 && B.n.length < 4)) probs.push(['hud', 'hud-gap<16', A.n, B.n]);
-  }
-  var bq = q.get('beat') || '';
-  var blocks = [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending'));
-  blocks.forEach(function (p, pi) {
-    var pr = p.getBoundingClientRect();
-    var name = p.id || p.className.split(' ').slice(0, 2).join('.');
-    var bottomLimit = pr.bottom - (isRoll ? 50 : 0);
-    var els = p.querySelectorAll('p, h1, h2, li, b, span.nw, figcaption, text, img, td, th, button, .bars-list, .pmap-plot, .rgrid-cells, .ratio-bar');  // v5: 표 칸 · 버튼도
-    var cur = isRoll && /^\d+$/.test(q.get('beat') || '') && pi === +q.get('beat');
-    [].forEach.call(els, function (el) {
-      var r = el.getBoundingClientRect();
-      if (!r.width && !r.height) return;
-      if (el.closest('.hero, .act-bg, .sr, .sheet-win') || el.classList.contains('act-bg')) return;  // v5 전면 배경 사진(장식)
-      var ok = el.closest && el.closest('.overlap-ok');
-      var tag = el.tagName.toLowerCase() + (el.className && el.className.baseVal === undefined && el.className ? '.' + String(el.className).split(' ')[0] : '');
-      var txt = (el.textContent || el.getAttribute('src') || '').trim().slice(0, 24);
-      if (r.right > pr.right + 0.5) probs.push([name, 'overflow-right', tag, txt, Math.round(r.right - pr.right)]);
-      if (r.left < pr.left - 0.5) probs.push([name, 'overflow-left', tag, txt, Math.round(pr.left - r.left)]);
-      var bl = ok ? pr.bottom - (isRoll ? 16 : 0) : bottomLimit;
-      if (r.bottom > bl + 0.5 && p.classList.contains('panel')) probs.push([name, 'below-safe', tag, txt, Math.round(r.bottom - bl)]);
-      var safeTop = isRoll && p.classList.contains('ch') ? (ok ? 16 : 52) : 0;
-      if (r.top < pr.top + safeTop - 0.5) probs.push([name, 'above-safe', tag, txt, Math.round(pr.top - r.top)]);
-      if (cur && (r.left < -0.5 || r.right > vw + 0.5)) probs.push([name, 'offscreen', tag, txt, Math.round(r.left), Math.round(r.right)]);
-      if (cur || (bq.indexOf('fin') === 0 && p.classList.contains('finale') && getComputedStyle(el).opacity !== '0') || (bq === 'end' && p.classList.contains('ending'))) hudRects.forEach(function (h) {
-        var x0 = r.left, x1 = r.right;
-        if (el.tagName === 'P') { var rg = doc.createRange(); rg.selectNodeContents(el); var gr = rg.getBoundingClientRect(); x0 = gr.left; x1 = gr.right; }  // 가운데 정렬 문단은 글자 폭만
-        if (el.tagName === 'IMG' && getComputedStyle(el).objectFit === 'contain' && el.naturalWidth) {  // 실제 그려진 폭
-          var dw = Math.min(r.width, r.height * el.naturalWidth / el.naturalHeight); x0 = r.left + (r.width - dw) / 2; x1 = x0 + dw;
-        }
-        if (x1 > h.l && x0 < h.r && r.bottom > h.t && r.top < h.b) probs.push([name, 'hud-col', tag, txt, h.n, Math.round(x1), Math.round(h.l + 12)]);
-      });
-      if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible') probs.push([name, 'clipped', tag, txt]);
+  // 모션 끔: 등장 전 투명 · 이동 상태를 지우고 정적 배치로
+  doc.documentElement.classList.remove('motion');
+  doc.querySelectorAll('[data-rv]').forEach(function (e) { e.classList.add('is-in'); });
+  var cw = doc.documentElement.clientWidth, over = [], hits = [], gaps = [];
+  doc.querySelectorAll('main *, footer *').forEach(function (e) {
+    if (e.closest(SKIP)) return;
+    var r = e.getBoundingClientRect();
+    if (r.width && (r.right > cw + 1 || r.left < -1)) over.push(name(e) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
+  });
+  var secs = doc.querySelectorAll('main > .sec, main > .act, main > .hero, footer');
+  secs.forEach(function (s) {
+    var pt = parseFloat(win.getComputedStyle(s).paddingTop), min = W < 769 ? 96 : 160;
+    if ((s.classList.contains('sec') || s.classList.contains('act')) && pt < min) gaps.push(s.id + ' ' + pt);
+    var boxes = [];
+    s.querySelectorAll('*').forEach(function (e) {
+      if (e.closest(SKIP) || e.children.length) return;
+      if (!e.textContent.trim()) return;
+      var cs = win.getComputedStyle(e);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) return;
+      var r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      boxes.push([e, r]);
     });
-    // 텍스트 열과 비주얼 겹침
-    var vis = p.querySelector('.vis');  // v5: 표 칸은 vis 안
-    if (vis) {
-      var vr = vis.getBoundingClientRect();
-      var inner = vis.firstElementChild ? vis.firstElementChild.getBoundingClientRect() : vr;
-      ['.q', '.fig-v', '.ans', '.meta', '.fig-sub'].forEach(function (s) {
-        var e = p.querySelector(s); if (!e) return;
-        var r = e.getBoundingClientRect();
-        // 실제 글자 폭 (블록 폭이 아니라)
-        // v6: 글자 노드마다 줄 단위 사각형으로 본다(.qseg 같은 블록 줄은 칸 전체 폭이라 실제 글자보다 넓음)
-        var tw = doc.createTreeWalker(e, 4), tn, hit = 0;
-        while ((tn = tw.nextNode())) {
-          if (!tn.nodeValue.trim()) continue;
-          var range = doc.createRange(); range.selectNodeContents(tn);
-          [].forEach.call(range.getClientRects(), function (rr) {
-            if (rr.right > inner.left && rr.left < inner.right && rr.bottom > inner.top && rr.top < inner.bottom) hit = Math.max(hit, Math.round(rr.right - inner.left));
-          });
-        }
-        if (hit) probs.push([name, 'overlap-vis', s, hit]);
-      });
+    for (var i = 0; i < boxes.length; i++) for (var j = i + 1; j < boxes.length; j++) {
+      var a = boxes[i][1], b = boxes[j][1];
+      if (boxes[i][0].contains(boxes[j][0]) || boxes[j][0].contains(boxes[i][0])) continue;
+      var fa = boxes[i][0].closest('.fig-v'); if (fa && fa === boxes[j][0].closest('.fig-v')) continue;   // 큰 수치 안 행끼리(좁은 행간은 의도)
+      var ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (ox > 2 && oy > 2) hits.push((s.id || 'footer') + ': ' + name(boxes[i][0]) + ' × ' + name(boxes[j][0]));
     }
   });
-  // v3.2: 왼쪽 기준선(B2). 현재 비트 패널의 라벨·헤드라인 글자 시작 x (Range = 글자 상자, 요소 상자 아님)
-  var bl = null;
-  if (/^\d+$/.test(bq)) {
-    var bp = doc.querySelectorAll('[data-beat]')[+bq];
-    bl = ['.intro-by', '.intro-q', '.wordmark', '.intro-line', '.band-top', '.gl-role', '.q', '.fig-v', '.dt-v', '.sec', '.band-bot', '.bridge-t'].map(function (s) {
-      var e = bp && bp.querySelector(s); if (!e) return null;
-      var rg = doc.createRange(); rg.selectNodeContents(e); var rr = rg.getClientRects()[0];
-      return rr ? [s, Math.round(rr.left * 10) / 10, Math.round(rr.top), Math.round(rr.bottom), Math.round(rr.right)] : null;
-    }).filter(Boolean);
-  }
-  // v4: 현재 비트의 글자 면적 비율(ta, 메타 띠·번호 제외)과 화면 안 블루(#3D5AFE) 요소(blue: 글자·면·테두리·선, HUD·셀비지 제외)
-  var ta = null, blue = null;
-  if (/^\d+$/.test(bq)) {
-    var cp = doc.querySelectorAll('[data-beat]')[+bq], area = 0, B = 'rgb(61, 90, 254)';
-    var tw = doc.createTreeWalker(cp, NodeFilter.SHOW_TEXT);
-    while (tw.nextNode()) {
-      var tn = tw.currentNode; if (!tn.textContent.trim() || tn.parentNode.closest('.band, .sec, .sr, .fsep, svg')) continue;
-      var rg2 = doc.createRange(); rg2.selectNodeContents(tn);
-      [].forEach.call(rg2.getClientRects(), function (r) { var w = Math.min(r.right, vw) - Math.max(r.left, 0), h = Math.min(r.bottom, vh) - Math.max(r.top, 0); if (w > 0 && h > 0) area += w * h; });
-    }
-    ta = Math.round(area / (vw * vh) * 1000) / 10;
-    blue = [];
-    [].forEach.call(cp.querySelectorAll('*'), function (e) {
-      var cs = getComputedStyle(e), r = e.getBoundingClientRect();
-      if (!r.width || r.right < 0 || r.left > vw || cs.opacity === '0' || cs.visibility === 'hidden') return;
-      var hit = (cs.backgroundColor === B ? 'fill' : '') || ((cs.borderTopColor === B && parseFloat(cs.borderTopWidth)) || (cs.borderLeftColor === B && parseFloat(cs.borderLeftWidth)) ? 'line' : '') || (cs.stroke === B ? 'stroke' : '') || (cs.textDecorationColor === B && cs.textDecorationLine !== 'none' ? 'line' : '') || (cs.color === B && [].some.call(e.childNodes, function (c) { return c.nodeType === 3 && c.textContent.trim(); }) ? 'text' : '');
-      if (hit && !(hit === 'text' && getComputedStyle(e.parentNode).color === B && [].some.call(e.parentNode.childNodes, function (c) { return c.nodeType === 3 && c.textContent.trim(); }))) blue.push(hit + ':' + (e.className.baseVal !== undefined ? e.tagName : (e.className || e.tagName)).toString().split(' ')[0]);
-    });
-  }
-  var res = win.performance.getEntriesByType('resource').filter(function (e) { return /jsdelivr|gstatic|googleapis/.test(e.name); })
-    .map(function (e) { return [e.name.split('/').pop().slice(0, 48), e.transferSize, e.encodedBodySize]; });
-  var hemEl = doc.getElementById('hem');
-  var out = { lsc: (doc.getElementById("ch-8-3") || {}).className, qop: doc.querySelector("#ch-8-3 .q") ? win.getComputedStyle(doc.querySelector("#ch-8-3 .q")).opacity : null, ta: ta, blue: blue, bl: bl, hem:hemEl ? [hemEl.getAttribute('aria-pressed'), hemEl.style.getPropertyValue('--fold'), getComputedStyle(hemEl).display] : null, hs: [].slice.call(doc.querySelectorAll('[data-beat], .finale, .ending')).map(function (e) { return e.offsetHeight; }), res: q.get('res') ? res : res.length, dbg: [doc.documentElement.className, Math.round(doc.querySelectorAll('[data-beat]')[8].getBoundingClientRect().top), win.innerHeight], inn: [].slice.call(doc.querySelectorAll('[data-beat]')).map(function (p) { return p.classList.contains('is-in') ? 1 : 0; }).join(''), w: vw, h: vh, roll: isRoll, scrollY: win.scrollY, docH: doc.documentElement.scrollHeight, problems: probs };
-  var sb = doc.querySelector('#sheet-win .sheet-b'); if (sb) out.sheet = [sb.style.transform, sb.offsetHeight, doc.getElementById('sheet-win').clientHeight, sb.querySelector('img').complete, sb.querySelector('img').naturalWidth];  // v5.1 읽기 창 상태
-  document.getElementById('out').textContent = JSON.stringify(out);
-  document.title = 'done';
+  var res = { w: W, overflow: over.slice(0, 30), overflowN: over.length, overlap: hits.slice(0, 40), overlapN: hits.length, gap: gaps, pass: !over.length && !hits.length && !gaps.length };
+  document.getElementById('out').textContent = JSON.stringify(res, null, 1);
+}
+function name(e) {
+  var c = typeof e.className === 'string' ? e.className.split(' ')[0] : '';
+  return e.tagName.toLowerCase() + (c ? '.' + c : '') + ' "' + e.textContent.trim().slice(0, 14) + '"';
 }
 </script>
 </body>

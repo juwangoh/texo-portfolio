@@ -5,6 +5,7 @@
 레이아웃용 줄바꿈(nowrap 묶음) 외에는 글자를 바꾸지 않는다.
 실행: python3 tools/sync_content.py
 """
+import hashlib
 import html
 import json
 import math
@@ -14,6 +15,11 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def asset_ver(rel):
+    """캐시 무효화: 파일 내용 해시 8자리를 ?v=로 붙여 새 배포 때 옛 CSS·JS가 섞이지 않게 한다."""
+    return hashlib.sha1((ROOT / rel).read_bytes()).hexdigest()[:8]
 C = json.loads((ROOT / "content.json").read_text(encoding="utf-8"))
 
 
@@ -335,40 +341,6 @@ def vis_photo(v, n, title, lazy=True, link=False, overlay="", extra=""):
     return f'<figure class="photo"{extra}>{img}{ratio}{cap}</figure>'
 
 
-# ---------------------------------------------------------------- v2 안티그리드 배정 (docs/PLAN-v2.md 3절)
-# 패널 폭(× 화면 폭): 인트로·글랜스 1.0, 브리지 0.7, 챕터는 아래 표
-WIDTH = {1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0, 8: 1.0, 9: 1.0}  # 2026-12-08 메인: 1.3 패널이 정지 중 HUD 밑·화면 밖으로 흘러 전부 1.0 (규칙 D2·B3)
-# (v3.1: Ch4는 1.0. 1.3 패널은 정지 중에도 흘러서, 밑단이 접히는 동안 사진이 화면 끝·세로 HUD 자리에 걸렸음)
-# (v2 메인 검수: 0.7 패널은 정지 중 오른쪽 30%가 빈 면으로 보여 브리지·Ch3 모두 1.0으로 되돌림)
-# 비주얼 타일 면: 숫자 챕터 중 1·7만 인디고, Ch5는 RAW ECRU(원단 이면), 나머지는 ECRU TINT
-TONE = {5: "ecru"}  # v5 §6: 표(Ch1 외적 환경 · Ch7 라인업)를 Figma 장표처럼 밝은 면 위 헤어라인으로. 인디고 타일 없앰
-# 타일 시작 높이 계단: 12 / 20 / 8 vh 순환
-TT = [12, 20, 8]
-# 사진 블리드: 타일 위 또는 아래를 뚫고 나감, 사진 챕터마다 번갈아
-BLEED = {4: "bottom", 6: "bottom", 9: "bottom"}  # v4: 패널당 이탈 1곳. 사진은 타일 아래로만 뚫고 나감(위는 헤드라인 바닥선 = 타일 상단), Ch5는 왼쪽 블리드가 이탈
-
-
-def qhtml(q):
-    """헤드라인은 쉼표 뒤(의미 단위)에서만 줄바꿈 (rules C3). 쉼표 단위를 inline-block으로 묶음, 글자는 그대로"""
-    parts = q.split(", ")
-    if len(parts) == 1:
-        return esc(q)
-    if len(parts) > 2:  # 2026-12-08 메인: 쉼표 3개 이상이면 마지막 쉼표에서만 끊어 2줄 유지
-        parts = [", ".join(parts[:-1]), parts[-1]]
-    return " ".join(f'<span class="qseg">{esc(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
-
-
-def segs(t):
-    """문장을 쉼표 뒤에서만 끊기게: 쉼표 단위를 inline-block으로 묶음(강조 **x** 유지)"""
-    parts = t.split(", ")
-    if len(parts) == 1:
-        return rich(t)
-    return " ".join(f'<span class="qseg">{rich(x)}{"," if i < len(parts) - 1 else ""}</span>' for i, x in enumerate(parts))
-
-
-def wattr(k):
-    return f"{k:.1f}"
-
 
 # ---------------------------------------------------------------- v3.1 Ch4 밑단 접기 (docs/PLAN-v3.md 2-1, 사진이 주인공)
 # 실제 사진(ch4-selvedge-x, 1264×848) 위에 레이어를 얹어 "펴진 밑단 → 접힌 밑단"을 만든다. 좌표는 모두 사진 px.
@@ -486,76 +458,7 @@ def hem_html():
     )
 
 
-# ---------------------------------------------------------------- v4 메타 띠 · 섹션 번호 · 탭 (study-3, LUMI·RUE)
-# 모든 패널 같은 좌표: 상단 띠 3칸(브랜드 · 단계 · 시즌), 하단 띠 3칸(이름 · 수업 · LOT) + 우하단 블루 탭, 좌하단 섹션 번호.
-# 글자는 전부 content.json에서 가져온다(시즌은 meta.season, 없으면 챕터 수치 설명에서 AW27-28 같은 시즌 코드를 찾음)
-def _season():
-    if C["meta"].get("season"):
-        return C["meta"]["season"]
-    for c in C["chapters"]:
-        m = re.search(r"\b[SAFW]{2}\d{2}-\d{2}\b", c.get("figure", {}).get("sub", "") if not c.get("bridge") else "")
-        if m:
-            return m.group(0)
-    return C["meta"]["term"]
-
-
-SEASON = _season()
-COURSE = C["meta"]["course"].split(" · ")[0]
-YEAR = (re.search(r"\d{4}", C["meta"]["term"]) or re.search(r"\d{4}", "2026")).group(0)
-_AS = C["ending"]["assignments"]
-LOTS = f'LOT {_AS[0]["lot"]}–{_AS[-1]["lot"]}'
-PROC = C["intro"]["process"]
-UI = C.get("ui", {})
-BL = C.get("board_labels", {})
-BOARDS_LABEL = C.get("boards_label", "")
-# 과정 단계 → 그 단계의 첫 비트 (#id 딥 링크, §8c)
-STEP_HREF = {"정보": "ch-1", "STP": "ch-2", "BI": "ch-3", "시즌 맵": "ch-5", "상품구성": "ch-7", "가격": "ch-8", "생산": "ch-9"}
-
-
-def step_label(step):
-    return f"{PROC.index(step) + 1:02d} {step}" if step in PROC else step
-
-
-def bands(mid, lot, top=True, bottom=True):
-    """v5 §7: 상단 띠 4칸(TEXO · 단계 · 시즌 · 연도), 하단 띠 3칸(이름 · 수업 · LOT + 탭)"""
-    t = (f'<p class="band band-top overlap-ok"><span class="b1">{esc(C["intro"]["wordmark"])}</span>'
-         f'<span class="b2">{esc(mid)}</span><span class="b3 num">{esc(SEASON)}</span><span class="b4 num">{esc(YEAR)}</span></p>') if top else ""
-    b = (f'<p class="band band-bot overlap-ok"><span class="b1">{esc(C["meta"]["author"])}</span>'
-         f'<span class="b2">{esc(COURSE)}</span><span class="b3 num">{esc(lot)}<i class="tab" aria-hidden="true"></i></span></p>') if bottom else ""
-    return t + b
-
-
-def sec(num, label):
-    return f'<p class="sec"><span class="sec-n num">{esc(num)}</span> {esc(label)}</p>'
-
-
-def board_stem(src):
-    return Path(src).stem
-
-
-def rail(boards):
-    """v5 1-7: 원본 장표 썸네일 줄. 누르면 라이트박스(확대 · 이전/다음 · Esc)"""
-    if not boards:
-        return ""
-    lis = []
-    for src in boards:
-        st = board_stem(src)
-        lab = BL.get(st, st)
-        tw, th = img_size(f"assets/img/boards/{st}-t.webp")
-        fw, fh = img_size(f"assets/img/boards/{st}.webp")
-        lis.append(
-            f'<li><button class="rail-b" type="button" aria-haspopup="dialog" data-full="assets/img/boards/{st}.webp" '
-            f'data-w="{fw}" data-h="{fh}" data-label="{esc(lab)}">'
-            f'<img src="assets/img/boards/{st}-t.webp" alt="{esc(lab)}" width="{tw}" height="{th}" loading="lazy" decoding="async"></button></li>'
-        )
-    return f'<div class="rail"><p class="rail-k">{esc(BOARDS_LABEL)} <span class="num">{len(boards)}</span></p><ul class="rail-l">{"".join(lis)}</ul></div>'
-
-
-# 한 화면 블루 2곳 이하(study-3 규칙): 우하단 탭 + 패널마다 신호 1곳. fig = 수치, data = 비주얼 안의 점·선·손그림, strong = 답의 강조
-SIG = {1: "fig", 2: "data", 3: "strong", 4: "strong", 5: "strong", 6: "data", 7: "fig", 8: "data", 9: "data"}
-
-
-def dtype_html(fig):
+def dtype_html(fig, skip_first=False):
     """v4 Ch2 데이터를 타이포로(RUE Demographics): 수치 설명을 묶음마다 큰 수치 + 작은 라벨 한 줄로.
     글자 순서는 content.json 그대로(가운뎃점은 글자로 남기고 화면에서 숨김), 수치는 CSS로 앞에 놓음"""
     parts = fig["sub"].split(" · ")
@@ -563,6 +466,8 @@ def dtype_html(fig):
     for k, part in enumerate(parts):
         sep = '<span class="fsep"> · </span>' if k else ""
         m = re.match(r"(.*\S)\s+([\d.,]+%)$", part)
+        if k == 0 and skip_first:
+            continue
         if k == 0:
             rows.append(f'<p class="dt-r"><span class="dt-v num">{esc(fig["value"])}</span><span class="dt-k">{esc(part)}</span></p>')
         elif m:
@@ -572,163 +477,11 @@ def dtype_html(fig):
     return f'<div class="fig fig--dtype">{"".join(rows)}</div>'
 
 
-def meta_html(c):
-    return (f"<div class=\"meta\"><p><span class=\"meta-k\">LECTURE</span> {esc(c['lecture'])}</p>"
-            + (f"<p class=\"lens\" id=\"lens-{c['n']}\"><span class=\"web num\">{esc(UI.get('web_only', ''))}</span> {esc(c['lens'])}</p>" if c.get("lens") else "")
-            + f"<p><span class=\"meta-k\">SOURCE</span> {esc(c['source'])}</p></div>")
-
-
-# ---------------------------------------------------------------- panels
-def chapter(c, coat_label):
-    n = c["n"]
-    v = c["visual"]
-    t = v["type"]
-    big = c["kind"] in ("number", "map")
-    split = t in ("chart-bars", "positioning-map", "etymology", "range-grid", "price-map")
-    layout = "split" if split else "photo"
-    if n == 5:
-        layout = "wide"
-    if t == "chart-bars":
-        vis = vis_environment(c["environment"], v, c["figure"]["unit"]) if c.get("environment") else vis_chart_bars(v, c["figure"]["unit"])
-    elif t == "range-grid":
-        vis = vis_range_grid(v, c.get("lineup"))
-    elif t == "positioning-map":
-        vis = vis_positioning_map(v)
-    elif t == "etymology":
-        vis = vis_etymology(v)
-    elif t == "price-map":
-        vis = vis_price_map(v, coat_label, c.get("note", ""))
-    else:
-        vis = vis_photo(v, n, c["title"], overlay=hem_html() if n == 4 else "")
-    w = WIDTH.get(n, 1.0)
-    tone = TONE.get(n, "tile")
-    tone_r = "paper" if layout == "wide" else tone  # 화면 오른쪽 가운데(과정 HUD 자리)의 면
-    bleed = BLEED.get(n, "")
-    bleed_cls = f" bleed-{bleed}" if bleed else ""
-    size = "fig--big" if big else "fig--small"
-    fig = dtype_html(c["figure"]) if c["kind"] == "map" else figure_html(c["figure"], big)
-    bi = ""
-    if c.get("bi_parts"):  # v4 Ch4 (3강 BI 구성요소 6칸), v5 §6 헤어라인 칸 + 강조 칸 하나
-        hl = c.get("bi_hl", -1)
-        bi = '<ul class="bi">' + "".join(
-            f'<li{" class=hl" if k == hl else ""}><span class="bi-k">{esc(x["name"])}</span><span class="bi-v">{esc(x["v"])}</span></li>' for k, x in enumerate(c["bi_parts"])
-        ) + "</ul>"
-    txt = (
-        f"{fig}\n"
-        f"  <div class=\"body\"><p class=\"ans\">{rich(c['answer'])}</p>{bi}\n"
-        f"  {meta_html(c)}{rail(c.get('boards'))}</div>"
-    )
-    if layout == "wide":
-        txt = f'<div class="txt">\n  {txt}\n  </div>'
-    return f"""
-<article class="panel ch ch--{layout} {size}{bleed_cls}" id="ch-{n}" data-beat data-chapter="{n}" data-sig="{SIG.get(n, 'strong')}" data-w="{wattr(w)}" data-tone="{tone}" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="{tone_r}" style="--ql:{len(c['question'].split(', '))}" aria-labelledby="q-{n}">
-  {bands(step_label(c['step']), c['lot'])}
-  <h2 class="q" id="q-{n}">{qhtml(c['question'])}</h2>
-  {txt}
-  <div class="vis vis--{t.replace('+', '-')}{' vis--hem' if n == 4 else ''}{' vis--env' if c.get('environment') else ''} overlap-ok">{vis}</div>
-  {sec(f"{n:02d}.1", c['title'])}
-</article>"""
-
-
-def sub_beat(c):
-    """v4 새 비트 08.2: Ch8 뒤, 같은 LOT. price_range 사다리"""
-    pr = c["price_range"]
-    title = pr.get("title") or pr["label"].split(" · ")[0]
-    n = c["n"]
-    return f"""
-<article class="panel ch ch--split ch--ladder fig--small" id="ch-{n}-2" data-beat data-sub="{n}.2" data-sig="data" data-w="1.0" data-tone="tile" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="tile" style="--ql:{len(title.split(', '))}" aria-labelledby="q-{n}-2">
-  {bands(step_label(c['step']), c['lot'])}
-  <h2 class="q" id="q-{n}-2">{qhtml(title)}</h2>
-  <div class="body"><p class="ans">{rich(pr['note'])}</p>{rail(pr.get('boards'))}</div>
-  <div class="vis vis--ladder overlap-ok">{vis_ladder(pr)}</div>
-  {sec(f"{n:02d}.2", pr['label'])}
-</article>"""
-
-
 def tb(head, rows, hl_col=-1, num_cols=(), cls=""):
     """v5 §6 Figma 장표 표: 헤어라인, 작은 머리 행, 숫자 오른쪽 정렬, 강조 열 하나"""
     th = "".join(f'<th class="{"hl " if k == hl_col else ""}{"n" if k in num_cols else ""}">{esc(h)}</th>' for k, h in enumerate(head))
     body = "".join("<tr>" + "".join(f'<td class="{"hl " if k == hl_col else ""}{"n num" if k in num_cols else ""}">{cell}</td>' for k, cell in enumerate(r)) + "</tr>" for r in rows)
     return f'<table class="tb {cls}"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>'
-
-
-def laser(b, step, lot):
-    """v5 2절 레이저 비트: Ch9 바로 앞. 위 연결 문장 · 헤드라인 · 본문 · 이유 · 출처 / 엉겅퀴 크롭(짜임 마스크) + 비교 4행"""
-    L = b["laser"]
-    im = L["image"]
-    w, h = img_size("assets/img/laser-thistle.webp")
-    rows = [[esc(r["k"]), esc(r["wash"]), esc(r["laser"])] for r in L["compare"]]
-    box = ",".join(f"{x:.4f}" for x in im.get("box", []))
-    return f"""
-<section class="panel ch lz" id="laser" data-beat data-sig="lead" data-w="1.0" data-tone="tile" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="paper" data-r="tile" style="--ql:{len(L['title'].split(', '))}" aria-labelledby="q-laser">
-  {bands(step_label(step), lot)}
-  <p class="lz-lead">{segs(b['text'])}</p>
-  <h2 class="q" id="q-laser">{qhtml(L['title'])}</h2>
-  <div class="body"><p class="ans">{rich(L['body'])}</p><p class="lz-why">{rich(L['why'])}</p>
-  <div class="meta"><p><span class="meta-k">SOURCE</span> {esc(L['source'])}</p></div></div>
-  <div class="vis vis--lz overlap-ok">
-    <figure class="lz-fig"><div class="lz-img" data-weave data-box="{box}"><img src="assets/img/laser-thistle.webp" alt="{esc(im['alt'])}" width="{w}" height="{h}" loading="lazy" decoding="async"></div><figcaption class="num">{esc(im['crop'])}</figcaption></figure>
-    {tb(L.get('compare_head', ['', '', '']), rows, hl_col=2, cls='lz-tb')}
-  </div>
-</section>"""
-
-
-def act(a, step):
-    """v5 §7 막 표지: 전면 루미너스 블루 + 인디고 듀오톤 무드 사진. 블루 면의 유일한 예외"""
-    return f"""
-<section class="panel act" id="act-{int(a['n'])}" data-beat data-w="1.0" data-step="{esc(step)}" data-lot="" data-l="blue" data-r="blue" aria-labelledby="act-t-{int(a['n'])}">
-  <img class="act-bg" src="{esc(a['img'])}" alt="" aria-hidden="true" width="1600" height="1000" loading="lazy" decoding="async">
-  <p class="act-from num">{esc(a['from'])}</p>
-  <h2 class="act-t" id="act-t-{int(a['n'])}"><span class="act-n num">{esc(a['n'])}</span> {esc(a['word'])}</h2>
-</section>"""
-
-
-def ch9_product(c):
-    """09.1 대표상품: 수치 50(손 흔적) · 답 · 왜 이 코트인가 / 코트 앞판(레이저 → Ch9 연결의 도착점)"""
-    n = c["n"]
-    fv = C["finale"]["front"]
-    fig = figure_html(c["figure"], False, circle=True)
-    sel = c.get("selection")
-    sel_html = ""
-    if sel:
-        sel_html = (f'<div class="sel"><p class="sel-k">{esc(sel["title"])}</p><ol class="sel-rows">'
-                    + "".join(f'<li><span class="sel-n num">{k + 1:02d}</span><span>{esc(r)}</span></li>' for k, r in enumerate(sel["rows"]))
-                    + f'</ol><p class="sel-cost num">{esc(sel["cost"])}</p></div>')
-    vis = vis_photo({"type": "photo", "src": fv["src"], "alt": fv["alt"]}, n, c["title"])
-    return f"""
-<article class="panel ch ch--photo fig--small bleed-bottom" id="ch-{n}" data-beat data-chapter="{n}" data-sig="data" data-w="1.0" data-tone="tile" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="tile" style="--ql:{len(c['question'].split(', '))}" aria-labelledby="q-{n}">
-  {bands(step_label(c['step']), c['lot'])}
-  <h2 class="q" id="q-{n}">{qhtml(c['question'])}</h2>
-  {fig}
-  <div class="body"><p class="ans">{rich(c['answer'])}</p>{sel_html}</div>
-  <div class="vis vis--photo vis--coat overlap-ok">{vis}</div>
-  {sec(f"{n:02d}.1", c['title'])}
-</article>"""
-
-
-def ch9_sheet(c):
-    """09.2 생산지시서: 왼쪽 시방 7줄(HTML 글자) + 강의/출처 + 원본 장표, 오른쪽 지시서를 위아래 띠 사이 높이로. 돋보기 + 클릭 확대"""
-    n = c["n"]
-    name = next((a["name"] for a in _AS if a["lot"] in c["lot"]), c["title"])
-    rows = []
-    for line in c.get("spec_notes", []):
-        m = re.match(r"(\[[^\]]+\])(\s.*)$", line)
-        k, t = (m.group(1), m.group(2)) if m else ("", line)
-        rows.append(f'<tr><td class="ws-k num">{esc(k)}</td><td>{esc(t)}</td></tr>')
-    st = "w13_worksheet_full"
-    rd = "assets/img/ws-read.webp"   # v5.1 읽기용 2배 해상도(2200px)
-    rw, rh = img_size(rd)
-    alt = esc(c['visual']['alt'])
-    return f"""
-<article class="panel ch ws" id="ch-{n}-2" data-beat data-sub="{n}.2" data-sig="none" data-w="1.0" data-tone="tile" data-step="{esc(c['step'])}" data-lot="{esc(c['lot'])}" data-l="paper" data-r="tile" style="--ql:1" aria-labelledby="q-{n}-2">
-  {bands(step_label(c['step']), c['lot'])}
-  <h2 class="q" id="q-{n}-2">{esc(name)}</h2>
-  <div class="body"><table class="tb ws-tb"><tbody>{''.join(rows)}</tbody></table>
-  {meta_html(c)}{rail(c.get('boards'))}</div>
-  <div class="vis vis--sheet overlap-ok"><div class="sheet" id="sheet"><div class="sheet-win" id="sheet-win"><button class="sheet-b" type="button" aria-haspopup="dialog" data-full="{rd}" data-w="{rw}" data-h="{rh}" data-label="{esc(BL.get(st, name))}"><img src="{rd}" alt="{alt}" width="{rw}" height="{rh}" loading="lazy" decoding="async"></button><span class="loupe" id="loupe" aria-hidden="true"></span></div><div class="sheet-pg" aria-hidden="true"><span class="sheet-pg-k num">TOP</span><span class="sheet-pg-t"><i id="sheet-pg"></i></span><span class="sheet-pg-k num">END</span></div></div></div>
-  {sec(f"{n:02d}.2", name)}
-</article>
-<section class="ws-page" aria-label="{alt}"><img src="{rd}" alt="{alt}" width="{rw}" height="{rh}" loading="lazy" decoding="async"></section>"""
 
 
 def sim_calc(lines, st, sell, disc):
@@ -748,234 +501,6 @@ def sim_fmt(k, v):
     if k == "gm":
         return f"{v:.1f}", "%"
     return f"{v / 1e8:.2f}", "억"
-
-
-def targets(t):
-    """v5 2절 MD 목표치 + §7 Financial Targets 배치: 왼쪽 거대 제목, 오른쪽 라벨 + 큰 숫자, 아래 표(TEXO 목표 열 강조)"""
-    big = [r for r in t["rows"] if re.fullmatch(r"[\d.]+(%|배)", r["texo"])][:3]
-    stack = "".join(f'<li><span class="mdt-bl">{esc(r["kpi"])}</span><span class="mdt-bn num">{esc(r["texo"])}</span></li>' for r in big)
-    key = t.get("key", -1)
-    rows = []
-    for k, r in enumerate(t["rows"]):
-        src = f'<span class="mdt-src">{esc(r["bench_src"])}</span>' if r.get("bench_src") and r["bench_src"] != "—" else ""
-        rows.append([esc(r["kpi"]), f'{esc(r["bench"])}{src}', f'<b class="mdt-tx{" is-key" if k == key else ""}">{esc(r["texo"])}</b>', esc(r["why"])])
-    return f"""
-<section class="panel mdt" id="targets" data-beat data-sig="key" data-w="1.0" data-step="생산" data-lot="{esc(LOTS)}" data-l="paper" data-r="paper" style="--ql:{len(t['title'].split(', '))}" aria-labelledby="q-targets">
-  {bands(step_label('생산'), LOTS)}
-  <h2 class="q" id="q-targets">{qhtml(t['title'])}</h2>
-  <p class="mdt-lead">{esc(t['lead'])}</p>
-  <ul class="mdt-big">{stack}</ul>
-  {tb(t.get('head', ['', '', '', '']), rows, hl_col=2, cls='mdt-tb')}
-  <p class="mdt-note">{esc(t['note'])}</p>
-</section>"""
-
-
-def sim(t):
-    """v5 §8a MD 시뮬레이터: 슬라이더 3개 → 출력 5개. 기본값은 여기서 계산해 HTML에 넣음(인쇄 · JS 없음)"""
-    S = t["sim"]
-    d = {i["k"]: i["v"] for i in S["inputs"]}
-    res = sim_calc(S["lines"], d["st"], d["sell"], d["disc"])
-    ins = "".join(
-        f'<div class="sim-r"><label class="sim-n" for="sim-{i["k"]}">{esc(i["name"])}</label>'
-        f'<output class="sim-v num" id="sim-v-{i["k"]}" for="sim-{i["k"]}">{i["v"]}%</output>'
-        f'<input class="sim-in" type="range" id="sim-{i["k"]}" data-k="{i["k"]}" min="{i["min"]}" max="{i["max"]}" step="1" value="{i["v"]}">'
-        f'<span class="sim-mm num" aria-hidden="true"><span>{i["min"]}</span><span>{i["max"]}</span></span></div>'
-        for i in S["inputs"]
-    )
-    outs = []
-    for o in S["outputs"]:
-        v, u = sim_fmt(o["k"], res[o["k"]])
-        outs.append(f'<div class="sim-o sim-o--{o["k"]}"><dt>{esc(o["name"])}</dt><dd><span class="num" id="sim-o-{o["k"]}">{v}</span><span class="sim-u">{esc(u)}</span></dd></div>')
-    data = esc(json.dumps([[l["pcs"], l["price"], l["cost"]] for l in S["lines"]]))
-    return f"""
-<section class="panel ch sim" id="sim" data-beat data-sig="none" data-w="1.0" data-tone="tile" data-step="생산" data-lot="{esc(LOTS)}" data-l="paper" data-r="tile" data-sim="{data}" style="--ql:{len(S['title'].split(', '))}" aria-labelledby="q-sim">
-  {bands(step_label('생산'), LOTS)}
-  <h2 class="q" id="q-sim">{qhtml(S['title'])}</h2>
-  <div class="body"><p class="sim-k"><span class="web num">{esc(S['web_only'])}</span> {esc(S['label'])}</p>
-  <div class="sim-ins">{ins}</div>
-  <p class="sim-note">{esc(S['note'])}</p><p class="sim-src">{esc(S['source'])}</p></div>
-  <div class="vis vis--sim overlap-ok"><dl class="sim-outs" aria-live="polite">{''.join(outs)}</dl><p class="sim-note sim-gap">{esc(S.get('gap_note', ''))}</p></div>
-</section>"""
-
-
-def intro(i, m):
-    steps = []
-    for k, s in enumerate(i["process"], 1):
-        steps.append(f'<li><a href="#{STEP_HREF.get(s, "ch-1")}"><span class="num">{k:02d}</span>{esc(s)}</a></li>')
-    q = f'<h1 class="intro-q">{esc(i["question"])}</h1>' if i.get("question") else f'<h1 class="sr">{esc(m["title"])}</h1>'
-    bg = i.get("bg")
-    hero = ""
-    if bg:  # v5 1-3: 전면 블리드 배경 + 글자 대비용 인디고 그라데이션(왼쪽 아래 짙게). 그라데이션은 인라인 SVG(style.css에는 없음)
-        hero = (
-            '<div class="hero">'
-            '<img class="hero-img" src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" '
-            f'sizes="100vw" alt="{esc(bg["alt"])}" width="1600" height="1076" fetchpriority="high" decoding="async">'
-            '<svg class="hero-scrim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs>'
-            '<linearGradient id="hs-l" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#1F2F4A" stop-opacity=".78"/><stop offset=".42" stop-color="#1F2F4A" stop-opacity=".42"/><stop offset=".8" stop-color="#1F2F4A" stop-opacity=".08"/></linearGradient>'
-            '<linearGradient id="hs-b" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#1F2F4A" stop-opacity=".35"/><stop offset=".3" stop-color="#1F2F4A" stop-opacity="0"/><stop offset=".62" stop-color="#1F2F4A" stop-opacity="0"/><stop offset="1" stop-color="#1F2F4A" stop-opacity=".88"/></linearGradient>'
-            '</defs><rect width="100" height="100" fill="url(#hs-l)"/><rect width="100" height="100" fill="url(#hs-b)"/></svg></div>'
-        )
-    return f"""
-<header class="panel intro{' has-bg' if bg else ''}" id="top" data-beat data-w="1.0" data-lot="" data-l="indigo" data-r="indigo">
-  {hero}
-  <p class="intro-by band band-top"><span class="b1 nw">{esc(m['author'])}</span><span class="fsep"> · </span><span class="b2 nw">{esc(m['course'])}</span><span class="fsep"> · </span><span class="b3 nw num">{esc(m['term'])}</span></p>
-  {q}
-  <div class="intro-mark">
-    <p class="wordmark" aria-label="{esc(i['wordmark'])}">{esc(i['wordmark'])}{HALFTONE}</p>
-    <p class="intro-sub num">{esc(i['sub'])}</p>
-    <p class="intro-line">{esc(i['line'])}</p>
-  </div>
-  <nav class="intro-proc" aria-label="과정">
-    <ol>{''.join(steps)}</ol>
-    <p class="intro-hint num" aria-hidden="true">{esc(i['hint'])}</p>
-  </nav>
-</header>"""
-
-
-# 지표 → 근거 챕터 (메인 검수 지시)
-KPI_CH = {"10억": 7, "25": 7, "7,520": 7, "64.6%": 8}
-
-
-def glance(g):
-    steps = {c["n"]: c["step"] for c in C["chapters"] if not c.get("bridge")}
-    kpis = []
-    for k in g["kpis"]:
-        val = re.sub(r"(?<=\d)([.,])(?=\d)", r'<span class="fp">\1</span>', esc(k["value"]))
-        n = KPI_CH[k["value"]]
-        kpis.append(
-            f'<li class="kpi"><a class="kpi-a" href="#ch-{n}">'
-            f'<span class="kpi-l num">{esc(k["label"])}</span>'
-            f'<span class="kpi-v num">{val}</span>'
-            f'<span class="kpi-src num">→ {n:02d} {esc(steps[n])}</span></a></li>'
-        )
-    # v6 브랜드 개요 표: glance.facts {k, v} 5칸(헤어라인 표, 머리 행 = 항목, 아래 행 = 내용)
-    fs = g.get("facts") or []
-    ths = "".join('<th scope="col">' + esc(x["k"]) + "</th>" for x in fs)
-    tds = "".join('<td data-k="' + esc(x["k"]) + '">' + esc(x["v"]) + "</td>" for x in fs)   # data-k: 모바일에서 항목명을 칸 앞에
-    facts = f'<table class="tb gl-facts"><thead><tr>{ths}</tr></thead><tbody><tr>{tds}</tr></tbody></table>' if fs else ""
-    return f"""
-<section class="panel glance" id="glance" data-beat data-w="1.0" data-lot="" data-l="paper" data-r="paper" aria-labelledby="gl-role">
-  {bands('00 ' + g['label'], LOTS)}
-  <h2 class="gl-role" id="gl-role">{esc(g['role'])}</h2>
-  <div class="gl-scope"><p>{esc(g['scope'])}</p>{f'<p class="gl-cat">{esc(C["meta"]["category"])}</p>' if C["meta"].get("category") and not g.get("facts") else ''}</div>
-  {facts}
-  <ul class="gl-kpis">{''.join(kpis)}</ul>
-</section>"""
-
-
-def finale(f):
-    fw, fh = img_size(f["front"]["src"])
-    bw, bh = img_size(f["back"]["src"])
-    return f"""
-<section class="finale" id="finale" data-lot="LOT S-001" data-step="생산" aria-label="대표상품 데님 초어 코트">
-  <div class="fin-stage">
-    <div class="fin-zoom" aria-hidden="true"><span class="fin-zoom-x">{X_SVG}</span></div>
-    <div class="fin-coat">
-      <img class="fin-img fin-front" src="{esc(f['front']['src'])}" alt="{esc(f['front']['alt'])}" width="{fw}" height="{fh}" loading="lazy" decoding="async">
-      <img class="fin-img fin-back" src="{esc(f['back']['src'])}" alt="{esc(f['back']['alt'])}" width="{bw}" height="{bh}" loading="lazy" decoding="async">
-    </div>
-    <p class="fin-cap num">{esc(f['caption'])}</p>
-  </div>
-</section>"""
-
-
-def md_map(ms):
-    cells = []
-    for i, st in enumerate(ms["steps"], 1):
-        if st.get("lot"):
-            first = st["ch"][0]
-            chs = " · ".join(f"{x:02d}" for x in st["ch"])
-            cells.append(
-                f'<li class="mds-cell is-on"><a href="#ch-{first}" aria-label="{esc(st["name"])}, LOT {esc(st["lot"])}, 챕터 {chs}로 이동">'
-                f'<span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
-                f'<span class="mds-lot num">LOT {esc(st["lot"])} → {chs}</span></a></li>'
-            )
-        else:
-            cells.append(
-                f'<li class="mds-cell is-off"><span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
-                '<span class="mds-lot num">다음 단계</span></li>'
-            )
-    return f"""
-  <div class="mds">
-    <p class="mds-k num">{esc(ms['label'])}</p>
-    <ol class="mds-cells">{''.join(cells)}</ol>
-    <p class="mds-note">{esc(ms['note'])}</p>
-  </div>"""
-
-
-def works(e):
-    """v4 엔딩 썸네일 줄(WORK EXAMPLES): 산출물 5장 + 아래 LOT · 과제명. 이미지·글자는 챕터와 피날레에서 가져옴"""
-    names = {a["lot"]: a["name"] for a in e["assignments"]}
-    items = []
-    for c in C["chapters"]:
-        if c.get("bridge") or not c["visual"]["type"].startswith("photo"):
-            continue
-        lot = c["lot"].replace("LOT ", "")
-        items.append((c["visual"], c["lot"], names.get(lot, c["title"])))
-    fin = C["finale"]
-    m = re.search(r"LOT [A-Z]-?\d+", fin["caption"])
-    ch9 = [c for c in C["chapters"] if not c.get("bridge") and c["n"] == 9][0]
-    items.append((fin["front"], m.group(0) if m else ch9["lot"], ch9["title"]))
-    lis = []
-    for v, lot, name in items:
-        w, h = img_size(v["src"])
-        lis.append(
-            f'<li><div class="wk-img"><img src="{esc(v["src"])}" alt="{esc(v["alt"])}" width="{w}" height="{h}" loading="lazy"></div>'
-            f'<p class="wk-lot num">{esc(lot)}</p><p class="wk-name">{esc(name)}</p></li>'
-        )
-    return f'\n  <ol class="works">{"".join(lis)}</ol>'
-
-
-def ending(e, m):
-    asg = "".join(
-        f'<li><span class="num">LOT {esc(a["lot"])}</span>{esc(a["name"])}</li>' for a in e["assignments"]
-    )
-    src = "".join(f"<li>{esc(s)}</li>" for s in e["sources"])
-    note = f'<p class="end-pdfnote">{esc(e["pdf_note"])}</p>' if e.get("pdf_note") else ""
-    return f"""
-<footer class="ending" id="ending" data-l="indigo" data-r="indigo">
-  <p class="end-slogan">{esc(e['slogan'])}</p>
-  <p class="end-en num">{esc(m['slogan_en'])}</p>{works(e)}{md_map(e['md_system']) if e.get('md_system') else ''}
-  <div class="end-grid">
-    <div class="end-who">
-      <p class="end-name">{esc(m['author'])}</p>
-      <p>{esc(m['school'])}</p>
-      <p>{esc(m['course'])}</p>
-      <p class="num">{esc(m['term'])}</p>
-    </div>
-    <div class="end-list">
-      <ol>{asg}</ol>
-      <p class="end-note">{esc(e['lot_note'])}</p>
-    </div>
-    <div class="end-pdf">
-      <p class="num end-k">PDF</p>
-      <p><a href="{esc(e['pdf'])}" download>{esc(e['pdf'])}</a></p>{note}
-    </div>
-  </div>
-  <ol class="end-src num">{src}</ol>
-</footer>"""
-
-
-# v6: 셀비지 두루마리(UNROLL) 삭제(사용자 지시)
-
-# v5 §5 Ch4 → Ch5 연결: 밑단으로 다가감 → 바지가 접혀 글라신 봉투로 → 인디고 폴더 덮개가 rotate3d로 열리며 Ch5
-LK45 = (
-    '<div class="lk45" id="lk45" aria-hidden="true">'
-    '<i class="lk-bd"></i>'
-    '<div class="lk-p"><i class="lk-p1"></i><i class="lk-p2"><em></em></i></div>'
-    '<i class="lk-env"><em></em></i>'
-    f'<div class="lk-lid"><i class="lk-lid-x">{X_SVG}</i><em></em></div>'
-    '</div>'
-)
-
-
-def lightbox():
-    return f"""
-<dialog class="lb" id="lb" aria-labelledby="lb-cap">
-  <div class="lb-stage" id="lb-stage"><img id="lb-img" alt="{esc(BOARDS_LABEL)}" loading="lazy" decoding="async"></div>
-  <div class="lb-bar"><p class="lb-cap"><span id="lb-cap">{esc(BOARDS_LABEL)}</span> <span class="lb-n num" id="lb-n"></span></p>
-    <p class="lb-btns"><button class="lb-btn" type="button" id="lb-prev">{esc(UI.get('prev', ''))}</button><button class="lb-btn" type="button" id="lb-next">{esc(UI.get('next', ''))}</button><button class="lb-btn" type="button" id="lb-close">{esc(UI.get('close', ''))}</button></p></div>
-</dialog>"""
 
 
 # ---------------------------------------------------------------- v7 08.3 라인시트 · 08.4 가격 표 (docs/PLAN-v7.md §2 · §3 · §4-3 · §8 · §9)
@@ -1094,13 +619,17 @@ def line_sheet(L, step, lot):
     folder = (f'<div class="ls-folder" id="ls-folder" aria-hidden="true"><div class="ls-lid"><span class="ls-lid-t num">{esc(L["folder"])}</span>'
               f'<i class="ls-lid-x">{X_SVG}</i><em></em></div></div>')
     return f"""
-<section class="panel ch ls" id="ch-8-3" data-beat data-sub="8.3" data-sig="none" data-w="1.0" data-tone="tile" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="paper" data-r="tile" style="--ql:1" aria-labelledby="q-8-3">
-  {bands(step_label(step), lot)}
-  <h2 class="q" id="q-8-3">{esc(L['title'])}</h2>
-  <div class="ls-tabs" role="group" aria-label="구분">{''.join(tabs)}</div>
-  {card}
-  <div class="ls-stage overlap-ok"><div class="ls-rail" aria-hidden="true"></div><ol class="ls-grps">{''.join(groups)}</ol>{folder}</div>
-  {sec('08.3', L['label'])}
+<section class="sec ls" id="ch-8-3" data-step="{esc(step)}" aria-labelledby="q-8-3">
+  <div class="wrap">
+    <div class="ls-head">
+      {kicker("08.3", L["label"], lot)}
+      <h2 class="kt" id="q-8-3">{kt(L["title"])}</h2>
+      <p class="web-tag num">{esc(UI.get("web_only", ""))}</p>
+    </div>
+    <div class="ls-bar"><div class="ls-tabs" role="group" aria-label="구분">{"".join(tabs)}</div>
+    {card}</div>
+  </div>
+  <div class="ls-stage" data-rv><div class="ls-rail" aria-hidden="true"></div><ol class="ls-grps">{"".join(groups)}</ol>{folder}</div>
 </section>"""
 
 
@@ -1162,59 +691,675 @@ def price_sheet(P, L, step, lot):
             f'<button class="ps-tab" type="button" role="tab" id="ps-t1" aria-selected="true" aria-controls="ps-p1">{esc(P["tabs"][0])} <span class="num">{len(styles)}</span></button>'
             f'<button class="ps-tab" type="button" role="tab" id="ps-t2" aria-selected="false" aria-controls="ps-p2" tabindex="-1">{esc(P["tabs"][1])} <span class="num">{len(Cp["rows"])}</span></button></div>')
     return f"""
-<section class="panel ch ps" id="ch-8-4" data-beat data-sub="8.4" data-sig="none" data-w="1.0" data-tone="tile" data-step="{esc(step)}" data-lot="{esc(lot)}" data-l="paper" data-r="paper" style="--ql:1" aria-labelledby="q-8-4">
-  {bands(step_label(step), lot)}
-  <h2 class="q" id="q-8-4">{esc(P['title'])}</h2>
-  {tabs}
-  <div class="ps-body overlap-ok"><div class="ps-p" id="ps-p1" role="tabpanel" aria-labelledby="ps-t1">{t1}</div><div class="ps-p ps-p2" id="ps-p2" role="tabpanel" aria-labelledby="ps-t2">{t2}</div></div>
-  {sec('08.4', P['label'])}
+<section class="sec ps" id="ch-8-4" data-step="{esc(step)}" aria-labelledby="q-8-4">
+  <div class="wrap">
+    <div class="ps-head">
+      {kicker("08.4", P["label"], lot)}
+      <h2 class="kt" id="q-8-4">{kt(P["title"])}</h2>
+      <p class="web-tag num">{esc(UI.get("web_only", ""))}</p>
+      {tabs}
+    </div>
+    <div class="ps-body"><div class="ps-p" id="ps-p1" role="tabpanel" aria-labelledby="ps-t1">{t1}</div><div class="ps-p ps-p2" id="ps-p2" role="tabpanel" aria-labelledby="ps-t2">{t2}</div></div>
+  </div>
 </section>"""
 
 
-# ---------------------------------------------------------------- v7 인트로 하프톤 워드마크 (21st Halftone Wordmark Footer 구조, 바닐라 재구현은 main.js)
-HALFTONE = '<canvas class="wm-dots" id="wm-dots" aria-hidden="true"></canvas>'
+
+# ================================================================ v8 세로 에디토리얼 (docs/PLAN-v8.md)
+# 21st 구조 레퍼런스(구조 · 동작만, 바닐라 재구현): 27428 내비 · 45464 단계 레일 · 46649 + 37628 히어로 · 25311 벤토
+# 19075 막 표지 · 18041 sticky 스크롤 · 19074 콜라주 · 44528 룩북 · 1466 비교 슬라이더 · 37628 푸터
+PROC = C["intro"]["process"]
+UI = C.get("ui", {})
+BL = C.get("board_labels", {})
+BOARDS_LABEL = C.get("boards_label", "")
+_AS = C["ending"]["assignments"]
+LOTS = f'LOT {_AS[0]["lot"]}–{_AS[-1]["lot"]}'
+STEP_HREF = {"정보": "ch-1", "STP": "ch-2", "BI": "ch-3", "시즌 맵": "ch-5", "상품구성": "ch-7", "가격": "ch-8", "생산": "act-4"}
+X_SVG = '<svg class="xmark" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 2L10 10M10 2L2 10"/></svg>'
+ARROW = '<svg class="arw" viewBox="0 0 40 12" aria-hidden="true" focusable="false"><path d="M0 6H37M31 1l6 5-6 5"/></svg>'
+
+
+def chap(n):
+    return next(c for c in C["chapters"] if c.get("n") == n)
+
+
+def step_no(step):
+    return f"{PROC.index(step) + 1:02d}" if step in PROC else "00"
+
+
+def kt(t):
+    """키워드 타이틀: 가운뎃점 구분자만 옅게(글자는 그대로)"""
+    parts = str(t).split(" · ")
+    # 가운뎃점은 앞 낱말에 붙여 줄 끝에 남긴다(다음 줄 첫머리에 · 가 오지 않게)
+    last = len(parts) - 1
+    sep = '<span class="kt-sep"> ·</span>'
+    return " ".join(f'<span class="kt-w">{esc(p)}{"" if i == last else sep}</span>' for i, p in enumerate(parts))
+
+
+def kicker(num, label, lot="", step=""):
+    st = f'<span class="kk-s">{esc(step_no(step))} {esc(step)}</span>' if step else ""
+    lt = f'<span class="kk-lot num">{esc(lot)}</span>' if lot else ""
+    return f'<p class="kk"><span class="kk-n num">{esc(num)}</span><span class="kk-t">{esc(label)}</span>{st}{lt}</p>'
+
+
+def meta_html(c):
+    return (f'<div class="meta"><p><span class="meta-k num">LECTURE</span> {esc(c["lecture"])}</p>'
+            + (f'<p class="lens" id="lens-{c["n"]}"><span class="meta-k num">LENS</span> {esc(c["lens"])}</p>' if c.get("lens") else "")
+            + f'<p><span class="meta-k num">SOURCE</span> {esc(c["source"])}</p></div>')
+
+
+def board_btn(src, cls="rail-b", sizes="96px", big=False):
+    st = Path(src).stem
+    lab = BL.get(st, st)
+    tw, th = img_size(f"assets/img/boards/{st}-t.webp")
+    fw, fh = img_size(f"assets/img/boards/{st}.webp")
+    srcset = f' srcset="assets/img/boards/{st}-t.webp {tw}w, assets/img/boards/{st}.webp {fw}w" sizes="{sizes}"' if big else ""
+    return (f'<button class="{cls}" type="button" aria-haspopup="dialog" data-full="assets/img/boards/{st}.webp" data-w="{fw}" data-h="{fh}" data-label="{esc(lab)}">'
+            f'<img src="assets/img/boards/{st}-t.webp"{srcset} alt="{esc(lab)}" width="{tw}" height="{th}" loading="lazy" decoding="async"></button>')
+
+
+def rail(boards):
+    """원본 장표 썸네일 줄. 누르면 라이트박스(확대 · 이전/다음 · Esc)"""
+    if not boards:
+        return ""
+    lis = "".join(f"<li>{board_btn(b)}</li>" for b in boards)
+    return f'<div class="rail"><p class="rail-k">{esc(BOARDS_LABEL)} <span class="num">{len(boards)}</span></p><ul class="rail-l">{lis}</ul></div>'
+
+
+def photo(src, alt, cls="", sizes="100vw", eager=False):
+    w, h = img_size(src)
+    return (f'<img class="{cls}" src="{esc(src)}" alt="{esc(alt)}" width="{w}" height="{h}" '
+            f'loading="{"eager" if eager else "lazy"}" decoding="async">')
+
+
+FADE_SVG = ('<svg class="fade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs>'
+            '<linearGradient id="{id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#FAF8F4" stop-opacity="0"/>'
+            '<stop offset=".55" stop-color="#FAF8F4" stop-opacity=".35"/><stop offset="1" stop-color="#FAF8F4"/></linearGradient></defs>'
+            '<rect width="100" height="100" fill="url(#{id})"/></svg>')
+
+
+# ---------------------------------------------------------------- 0 상단 내비 (21st 27428 Morphing Scroll Navbar) · 0' 단계 레일 (45464)
+def nav():
+    steps = "".join(f'<li><a href="#{STEP_HREF[s]}" data-step="{esc(s)}"><span class="num">{k:02d}</span> {esc(s)}</a></li>' for k, s in enumerate(PROC, 1))
+    wm = esc(C["intro"]["wordmark"])
+    return f"""
+<header class="nav" id="nav">
+  <div class="nav-full">
+    <a class="nav-logo" href="#top" aria-label="{wm}">{wm}</a>
+    <button class="nav-menu" id="nav-menu" type="button" aria-expanded="false" aria-controls="nav-steps"><span class="nav-menu-n num" id="nav-mn">00</span> <span id="nav-ms">{esc(C["glance"]["label"])}</span>{CHEV}</button>
+    <nav class="nav-steps" id="nav-steps" aria-label="과정"><ol>{steps}</ol></nav>
+    <a class="nav-pdf num" href="{esc(C['ending']['pdf'])}" download>PDF</a>
+  </div>
+  <div class="nav-mini" aria-hidden="true">
+    <span class="nav-mini-logo">{wm}</span>
+    <span class="nav-cur"><span class="num" id="nav-n">00</span> <span id="nav-s">{esc(C["glance"]["label"])}</span></span>
+    <span class="nav-bar"><i id="nav-prog"></i></span>
+  </div>
+</header>
+<nav class="srail" id="srail" aria-label="과정">
+  <ol>{"".join(f'<li><a href="#{STEP_HREF[s]}" data-step="{esc(s)}"><i aria-hidden="true"></i><span class="srail-t"><span class="num">{k:02d}</span><span class="srail-n"> {esc(s)}</span></span></a></li>' for k, s in enumerate(PROC, 1))}</ol>
+</nav>"""
+
+
+# ---------------------------------------------------------------- 1 히어로 (46649 KNOCKOUT 거대 타이틀 + 37628 하프톤 워드마크)
+def hero(i, m):
+    word = i["wordmark"]
+    half = len(word) // 2
+    l, r = word[:half], word[half:]
+    fr = C["finale"]["front"]
+    fw, fh = img_size(fr["src"])
+    bg = i["bg"]
+    return f"""
+<header class="hero" id="top">
+  <div class="hero-pin">
+    <div class="hero-win" id="hero-win" aria-hidden="true"><div class="hero-win-in" id="hero-win-in">
+      <img class="hero-img" src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" sizes="100vw" alt="" aria-hidden="true" width="1600" height="1076" fetchpriority="high" decoding="async">
+      <svg class="hero-scrim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs><linearGradient id="hs-b" x1="0" x2="0" y1="0" y2="1"><stop offset=".45" stop-color="#1F2F4A" stop-opacity="0"/><stop offset="1" stop-color="#1F2F4A" stop-opacity=".82"/></linearGradient></defs><rect width="100" height="100" fill="url(#hs-b)"/></svg>
+      <p class="hero-cap"><span class="hero-cap-t num">{esc(i['sub'])}</span></p>
+    </div></div>
+    <div class="wrap hero-top">
+      <p class="hero-by"><span>{esc(m['author'])}</span><span>{esc(m['course'])}</span><span class="num">{esc(m['term'])}</span></p>
+    </div>
+    <h1 class="sr">{esc(m['title'])}</h1>
+    <div class="wrap hero-word" role="img" aria-label="{esc(word)}">
+      <p class="hw hw-l" aria-hidden="true"><span class="hw-t">{esc(l)}</span><canvas class="ht" data-word="{esc(l)}" data-ink="indigo"></canvas></p>
+      <div class="hero-slot" id="hero-slot"><img src="{esc(fr['src'])}" alt="{esc(fr['alt'])}" width="{fw}" height="{fh}" fetchpriority="high" decoding="async"></div>
+      <p class="hw hw-r" aria-hidden="true"><span class="hw-t">{esc(r)}</span><canvas class="ht" data-word="{esc(r)}" data-ink="indigo"></canvas></p>
+    </div>
+    <div class="wrap hero-note">
+      <p class="hero-line">{esc(i['line'])}</p>
+      <p class="hero-sub num">{esc(i['sub'])}</p>
+      <p class="hero-season num">{esc(C['glance']['facts'][3]['v'])}</p>
+      <p class="hero-hint num">{esc(i['hint'])}</p>
+    </div>
+  </div>
+  <figure class="hero-photo"><img src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" sizes="100vw" alt="{esc(bg['alt'])}" width="1600" height="1076" loading="lazy" decoding="async"></figure>
+</header>"""
+
+
+# ---------------------------------------------------------------- 2 한눈에 (25311 Stats Bento)
+KPI_CH = {"10억": 7, "25": 7, "7,520": 7, "64.6%": 8}
+
+
+def glance(g):
+    steps = {c["n"]: c["step"] for c in C["chapters"] if not c.get("bridge")}
+    fs = g.get("facts") or []
+    ths = "".join('<th scope="col">' + esc(x["k"]) + "</th>" for x in fs)
+    tds = "".join('<td data-k="' + esc(x["k"]) + '">' + esc(x["v"]) + "</td>" for x in fs)
+    facts = f'<table class="tb gl-facts"><thead><tr>{ths}</tr></thead><tbody><tr>{tds}</tr></tbody></table>'
+    tiles = []
+    for k, x in enumerate(g["kpis"]):
+        val = re.sub(r"(?<=\d)([.,])(?=\d)", r'<span class="fp">\1</span>', esc(x["value"]))
+        n = KPI_CH[x["value"]]
+        extra = ""
+        if k == 0:
+            extra = f'<p class="bt-scope">{esc(g["scope"])}</p>'
+        if k == 1:   # 25칸 격자(F/W 15 · S/S 10)
+            v7 = chap(7)["visual"]
+            extra = '<ol class="bt-grid" aria-hidden="true">' + "".join(f'<li{" class=fw" if j < v7["fw"] else ""}></li>' for j in range(v7["total"])) + "</ol>"
+        tiles.append(
+            f'<li class="bt bt-{k}" data-rv><a class="bt-a" href="#ch-{n}">'
+            f'<span class="bt-l num">{esc(x["label"])}</span><span class="bt-v num">{val}</span>{extra}'
+            f'<span class="bt-src num">{n:02d} {esc(steps[n])} {ARROW}</span></a></li>'
+        )
+    return f"""
+<section class="sec glance" id="glance" aria-labelledby="gl-role">
+  <div class="wrap">
+    <div class="gl-head" data-rv>
+      {kicker("00", g['label'], LOTS)}
+      <h2 class="gl-role" id="gl-role">{kt(g['role'])}</h2>
+    </div>
+    <div class="gl-facts-w" data-rv>{facts}</div>
+    <ul class="bento">{''.join(tiles)}</ul>
+  </div>
+</section>"""
+
+
+# ---------------------------------------------------------------- 3 막 표지 (19075 Editorial Hero)
+def act(a, step):
+    n = int(a["n"])
+    w, h = img_size(a["img"])
+    return f"""
+<section class="act" id="act-{n}" data-step="{esc(step)}" aria-labelledby="act-t-{n}">
+  <div class="wrap act-top" data-rv>
+    <p class="act-from num"><span>{esc(a['from'])}</span>{ARROW}</p>
+    <h2 class="act-t" id="act-t-{n}"><span class="act-n num">{esc(a['n'])}</span> <span class="act-w">{esc(a['word'])}</span></h2>
+  </div>
+  <div class="act-img"><img class="act-bg" src="{esc(a['img'])}" alt="" aria-hidden="true" width="{w}" height="{h}" loading="lazy" decoding="async">{FADE_SVG.format(id=f"fd-{n}")}</div>
+</section>"""
+
+
+# ---------------------------------------------------------------- 4 Ch1 · Ch2 (18041 Scroll 01: 왼쪽 sticky, 오른쪽 항목이 넘어감)
+def sx_item(k, n, label, body, cls=""):
+    lab = f' <span class="sx-lab">{esc(label)}</span>' if label else ""
+    return f'<div class="sx-it{(" " + cls) if cls else ""}" data-sx><p class="sx-cap"><span class="num">{n:02d}.{k}</span>{lab}</p>{body}</div>'
+
+
+def ch_sticky(c):
+    n = c["n"]
+    v = c["visual"]
+    items = [sx_item(1, n, "", f'<p class="ans ans--lg">{rich(c["answer"])}</p>', "sx-it--txt")]
+    if v["type"] == "chart-bars":
+        fig = figure_html(c["figure"], True)
+        items.append(sx_item(2, n, c["figure"]["unit"], f'<div class="tile">{vis_chart_bars(v, c["figure"]["unit"])}</div>'))
+        if c.get("environment"):
+            items.append(sx_item(3, n, c["environment"]["label"], f'<div class="tile tile--paper">{vis_environment(c["environment"], v, c["figure"]["unit"])}</div>'))
+    else:
+        fig = figure_html(c["figure"], True)   # 큰 66% → 39%는 왼쪽 수치 한 번만, 02.2는 나머지 수치(47%)
+        items.append(sx_item(2, n, "", f'<div class="tile tile--paper">{dtype_html(c["figure"], skip_first=True)}</div>'))
+        items.append(sx_item(3, n, "", f'<div class="tile">{vis_positioning_map(v)}</div>'))
+    items.append(sx_item(len(items) + 1, n, "", meta_html(c) + rail(c.get("boards")), "sx-it--txt"))
+    return f"""
+<article class="sec sx" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap sx-grid">
+    <div class="sx-l"><div class="sx-pin" data-rv>
+      {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+      <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+      {fig}
+    </div></div>
+    <div class="sx-r">{''.join(items)}</div>
+  </div>
+</article>"""
+
+
+# ---------------------------------------------------------------- 5 Ch3 · Ch4 (19074 Editorial Collage)
+def ch_collage(c):
+    n = c["n"]
+    v = c["visual"]
+    boards = c.get("boards") or []
+    if v["type"] == "etymology":
+        main = f'<div class="cl-p cl-a tile">{vis_etymology(v)}</div>'
+    else:
+        w, h = img_size(v["src"])
+        main = (f'<figure class="cl-p cl-a photo"><div class="hem-stage"><img src="{esc(v["src"])}" alt="{esc(v["alt"])}" width="{w}" height="{h}" loading="lazy" decoding="async">{hem_html()}</div>'
+                f'<figcaption class="num">FIG.{n:02d} {esc(c["title"])}</figcaption></figure>')
+    pieces = [main] + [f'<div class="cl-p cl-{"bcd"[k]}">{board_btn(b, "rail-b cl-b", "(min-width: 769px) 30vw, 70vw", big=True)}<p class="cl-cap num">{esc(BL.get(Path(b).stem, ""))}</p></div>' for k, b in enumerate(boards)]
+    bi = ""
+    if c.get("bi_parts"):
+        hl = c.get("bi_hl", -1)
+        bi = '<ul class="bi">' + "".join(
+            f'<li{" class=hl" if k == hl else ""}><span class="bi-k">{esc(x["name"])}</span><span class="bi-v">{esc(x["v"])}</span></li>' for k, x in enumerate(c["bi_parts"])) + "</ul>"
+    side = "cl--rev" if n % 2 == 0 else ""
+    return f"""
+<article class="sec cl {side}" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap cl-grid">
+    <div class="cl-txt" data-rv>
+      {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+      <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+      {figure_html(c['figure'], False)}
+      <p class="ans">{rich(c['answer'])}</p>{bi}
+      {meta_html(c)}
+    </div>
+    <div class="cl-art cl-art--{len(pieces)} overlap-ok" data-rv>{''.join(pieces)}</div>
+  </div>
+</article>"""
+
+
+# ---------------------------------------------------------------- 6 Ch5 · Ch6 (44528 Runway Lookbook: 큰 메인 + 세로 썸네일 열)
+def ratio_bar(v):
+    segs_ = "".join(f'<span class="rb rb-{k}" style="flex:{p}"><b class="num">{esc(l)}</b><span class="num">{p}</span></span>' for k, (col, p, l) in enumerate(v["ratio"]))
+    return f'<div class="ratio" aria-hidden="true">{segs_}</div>'
+
+
+def lookbook(n, looks):
+    mains, thumbs = [], []
+    for k, (src, alt, label, full) in enumerate(looks):
+        w, h = img_size(src)
+        ln = f"LOOK {k + 1:02d}"
+        attrs = (f' data-full="{esc(full[0])}" data-w="{full[1]}" data-h="{full[2]}" data-label="{esc(label)}"' if full else "")
+        mains.append(f'<figure class="lk-m{" is-on" if k == 0 else ""}" data-look="{k}"><img src="{esc(src)}" alt="{esc(alt)}" width="{w}" height="{h}" loading="lazy" decoding="async"></figure>')
+        tsrc = src.replace(".webp", "-t.webp") if "/boards/" in src else src
+        tw, th = img_size(tsrc)
+        thumbs.append(f'<li><button class="lk-t" type="button" aria-pressed="{"true" if k == 0 else "false"}" data-look="{k}"{attrs}>'
+                      f'<span class="lk-ti"><img src="{esc(tsrc)}" alt="" aria-hidden="true" width="{tw}" height="{th}" loading="lazy" decoding="async"></span>'
+                      f'<span class="lk-tl"><span class="num">{ln}</span> {esc(label)}</span></button></li>')
+    total = len(looks)
+    first = looks[0]
+    return f"""
+    <div class="lk" data-rv>
+      <div class="lk-stage">
+        <div class="lk-main" id="lk-main-{n}">{''.join(mains)}</div>
+        <p class="lk-count"><span class="lk-no num"><span class="lk-cur">01</span> / {total:02d}</span> <span class="lk-name">{esc(first[2])}</span></p>
+      </div>
+      <ol class="lk-thumbs" aria-label="LOOK">{''.join(thumbs)}</ol>
+    </div>"""
+
+
+def ch_lookbook(c):
+    n = c["n"]
+    v = c["visual"]
+    looks = []
+    def bd(b):
+        st = Path(b).stem
+        fw, fh = img_size(f"assets/img/boards/{st}.webp")
+        return (f"assets/img/boards/{st}.webp", BL.get(st, st), BL.get(st, st), (f"assets/img/boards/{st}.webp", fw, fh))
+    boards = c.get("boards") or []
+    photo_look = (v["src"], v["alt"], c["title"], None)
+    if n == 5:   # 이미지 보드가 메인, 그다음 사진 · 시즌 테마
+        img_b = [b for b in boards if "image_board" in b]
+        rest = [b for b in boards if "image_board" not in b]
+        looks = [bd(b) for b in img_b] + [photo_look] + [bd(b) for b in rest]
+    else:
+        looks = [photo_look] + [bd(b) for b in boards]
+    extra = ratio_bar(v) if v["type"] == "photo+ratio" else ""
+    return f"""
+<article class="sec lb-sec" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap">
+    <div class="lk-head" data-rv>
+      <div class="lk-h1">
+        {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+        <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+      </div>
+      <div class="lk-h2">
+        {figure_html(c['figure'], False)}{extra}
+        <p class="ans">{rich(c['answer'])}</p>
+        {meta_html(c)}
+      </div>
+    </div>
+{lookbook(n, looks)}
+  </div>
+</article>"""
+
+
+# ---------------------------------------------------------------- 7 Ch7 (25311 Stats Bento로 상품구성)
+def ch_bento(c):
+    n = c["n"]
+    v = c["visual"]
+    hl = c.get("lineup_hl", -1)
+    tiles = []
+    for k, r in enumerate(c["lineup"]):
+        big, rest = lu_stats(r["s"])
+        codes = " ".join(r.get("codes", []))
+        tiles.append(
+            f'<li class="bn-t bn-{k}{" bn-hl" if k == hl else ""}" data-rv><button class="lu-c{" hl" if k == hl else ""}" type="button" aria-pressed="false" data-line="{esc(r["g"])}" data-codes="{esc(codes)}">'
+            f'<span class="lu-g num">{esc(r["g"])}</span><span class="lu-b">{big}</span>'
+            f'<span class="lu-st">{rest}</span><span class="lu-i">{esc(r["items"])}</span></button></li>'
+        )
+    ss = v["total"] - v["fw"]
+    cells = []
+    gi = 0
+    for gname, cnt in v["groups"]:
+        for _ in range(cnt):
+            cells.append(f'<li class="cell g{gi + 1}"></li>')
+        gi += 1
+    cells += ['<li class="cell ss"></li>'] * ss
+    grid = (f'<li class="bn-t bn-grid" data-rv><div class="rgrid" role="img" aria-label="{esc(v["alt"])}">'
+            f'<p class="lu-k num">F/W {v["fw"]} · S/S {ss} · {v["total"]} STYLES</p>'
+            f'<ol class="rgrid-cells" aria-hidden="true">{"".join(cells)}</ol></div></li>')
+    return f"""
+<article class="sec bn" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap">
+    <div class="bn-head" data-rv>
+      <div>
+        {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+        <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+      </div>
+      <div>
+        {figure_html(c['figure'], True)}
+        <p class="ans">{rich(c['answer'])}</p>
+      </div>
+    </div>
+    <div class="lu5" role="group" aria-label="{esc(v['alt'])}"><ul class="bento bento--lu">{grid}{''.join(tiles)}</ul></div>
+    <div class="bn-foot" data-rv>{meta_html(c)}{rail(c.get('boards'))}</div>
+  </div>
+</article>"""
+
+
+def lu_stats(s):
+    parts = s.split(" · ")
+    m = re.match(r"(\d+)(\s.+)$", parts[0])
+    big = f'<span class="lu-n num">{esc(m.group(1))}</span><span class="lu-u num">{esc(m.group(2))}</span>' if m else esc(parts[0])
+    rest = "".join(f'<span class="fsep"> · </span><span class="lu-s num">{esc(x)}</span>' for x in parts[1:])
+    return big, rest
+
+
+# ---------------------------------------------------------------- 8 Ch8 가격 + 08.2 사다리
+def ch_price(c, coat_label):
+    n = c["n"]
+    v = c["visual"]
+    return f"""
+<article class="sec pr" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap">
+    <div class="pr-head" data-rv>
+      <div>
+        {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+        <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+        {figure_html(c['figure'], True)}
+      </div>
+      <div class="pr-side">
+        <p class="ans">{rich(c['answer'])}</p>
+        {meta_html(c)}{rail(c.get('boards'))}
+      </div>
+    </div>
+    <div class="tile tile--wide pr-map" data-rv>{vis_price_map(v, coat_label, c.get('note', ''))}</div>
+  </div>
+</article>"""
+
+
+def sub_beat(c):
+    pr = c["price_range"]
+    title = pr.get("title") or pr["label"].split(" · ")[0]
+    n = c["n"]
+    return f"""
+<section class="sec ld-sec" id="ch-{n}-2" data-step="{esc(c['step'])}" aria-labelledby="q-{n}-2">
+  <div class="wrap">
+    <div class="ld-head" data-rv>
+      <div>
+        {kicker(f"{n:02d}.2", pr['label'], c['lot'])}
+        <h2 class="kt" id="q-{n}-2">{kt(title)}</h2>
+      </div>
+      <div><p class="ans">{rich(pr['note'])}</p>{rail(pr.get('boards'))}</div>
+    </div>
+    <div class="tile tile--wide" data-rv>{vis_ladder(pr)}</div>
+  </div>
+</section>"""
+
+
+# ---------------------------------------------------------------- 레이저 (04 생산 막 다음)
+def laser(b, step, lot):
+    L = b["laser"]
+    im = L["image"]
+    w, h = img_size("assets/img/laser-thistle.webp")
+    rows = [[esc(r["k"]), esc(r["wash"]), esc(r["laser"])] for r in L["compare"]]
+    return f"""
+<section class="sec lz" id="laser" data-step="{esc(step)}" aria-labelledby="q-laser">
+  <div class="wrap lz-grid">
+    <div class="lz-txt" data-rv>
+      {kicker("09.0", im['crop'], lot)}
+      <p class="lz-lead">{rich(b['text'])}</p>
+      <h2 class="kt" id="q-laser">{kt(L['title'])}</h2>
+      <p class="ans">{rich(L['body'])}</p>
+      <p class="lz-why">{rich(L['why'])}</p>
+      <div class="meta"><p><span class="meta-k num">SOURCE</span> {esc(L['source'])}</p></div>
+    </div>
+    <div class="lz-vis" data-rv>
+      <figure class="lz-fig"><div class="lz-img"><img src="assets/img/laser-thistle.webp" alt="{esc(im['alt'])}" width="{w}" height="{h}" loading="lazy" decoding="async"></div><figcaption class="num">{esc(im['crop'])}</figcaption></figure>
+      {tb(L.get('compare_head', ['', '', '']), rows, hl_col=2, cls='lz-tb')}
+    </div>
+  </div>
+</section>"""
+
+
+# ---------------------------------------------------------------- 9 Ch9 대표상품 (1466 Image Comparison)
+def ch9_product(c):
+    n = c["n"]
+    F = C["finale"]
+    fw, fh = img_size(F["front"]["src"])
+    bw, bh = img_size(F["back"]["src"])
+    fa, fb = C["line_sheet"]["compare"]
+    sel = c["selection"]
+    sel_html = (f'<div class="sel"><p class="sel-k">{esc(sel["title"])}</p><ol class="sel-rows">'
+                + "".join(f'<li><span class="sel-n num">{k + 1:02d}</span><span>{esc(r)}</span></li>' for k, r in enumerate(sel["rows"]))
+                + f'</ol><p class="sel-cost num">{esc(sel["cost"])}</p></div>')
+    return f"""
+<article class="sec cp" id="ch-{n}" data-step="{esc(c['step'])}" data-chapter="{n}" aria-labelledby="q-{n}">
+  <div class="wrap cp-grid">
+    <figure class="cmp-f" data-rv>
+      <div class="cmp" id="cmp" style="--c:50%">
+        <img class="cmp-b" src="{esc(F['back']['src'])}" alt="{esc(F['back']['alt'])}" width="{bw}" height="{bh}" loading="lazy" decoding="async">
+        <img class="cmp-a" src="{esc(F['front']['src'])}" alt="{esc(F['front']['alt'])}" width="{fw}" height="{fh}" loading="lazy" decoding="async">
+        <span class="cmp-h" aria-hidden="true"><i></i></span>
+        <span class="cmp-l num" aria-hidden="true">{esc(fa)}</span><span class="cmp-r num" aria-hidden="true">{esc(fb)}</span>
+        <input class="cmp-in" id="cmp-in" type="range" min="0" max="100" value="50" aria-label="{esc(fa)} ↔ {esc(fb)}">
+      </div>
+      <figcaption class="cmp-cap num"><span>{esc(F['caption'])}</span><span class="web-tag">{esc(UI.get('web_only', ''))}</span></figcaption>
+    </figure>
+    <div class="cp-txt" data-rv>
+      {kicker(f"{n:02d}", c['title'], c['lot'], c['step'])}
+      <h2 class="kt" id="q-{n}">{kt(c['question'])}</h2>
+      {figure_html(c['figure'], False, circle=True)}
+      <p class="ans">{rich(c['answer'])}</p>
+      {sel_html}
+    </div>
+  </div>
+</article>"""
+
+
+def ch9_sheet(c):
+    n = c["n"]
+    name = next((a["name"] for a in _AS if a["lot"] in c["lot"]), c["title"])
+    rows = []
+    for line in c.get("spec_notes", []):
+        m = re.match(r"(\[[^\]]+\])(\s.*)$", line)
+        k, t = (m.group(1), m.group(2)) if m else ("", line)
+        rows.append(f'<tr><td class="ws-k num">{esc(k)}</td><td>{esc(t)}</td></tr>')
+    st = "w13_worksheet_full"
+    rd = "assets/img/ws-read.webp"
+    rw, rh = img_size(rd)
+    alt = esc(c['visual']['alt'])
+    return f"""
+<section class="sec ws" id="ch-{n}-2" data-step="{esc(c['step'])}" aria-labelledby="q-{n}-2">
+  <div class="wrap ws-grid">
+    <div class="ws-l"><div class="ws-pin" data-rv>
+      {kicker(f"{n:02d}.2", name, c['lot'])}
+      <h2 class="kt" id="q-{n}-2">{esc(name)}</h2>
+      <table class="tb ws-tb"><tbody>{''.join(rows)}</tbody></table>
+      {meta_html(c)}{rail(c.get('boards'))}
+    </div></div>
+    <div class="ws-r" data-rv>
+      <div class="sheet" id="sheet"><button class="sheet-b" type="button" aria-haspopup="dialog" data-full="{rd}" data-w="{rw}" data-h="{rh}" data-label="{esc(BL.get(st, name))}"><img src="{rd}" alt="{alt}" width="{rw}" height="{rh}" loading="lazy" decoding="async"></button><span class="loupe" id="loupe" aria-hidden="true"></span></div>
+    </div>
+  </div>
+</section>"""
+
+
+# ---------------------------------------------------------------- MD 목표치 · 시뮬레이터
+def targets(t):
+    big = [r for r in t["rows"] if re.fullmatch(r"[\d.]+(%|배)", r["texo"])][:3]
+    stack = "".join(f'<li><span class="mdt-bl">{esc(r["kpi"])}</span><span class="mdt-bn num">{esc(r["texo"])}</span></li>' for r in big)
+    key = t.get("key", -1)
+    rows = []
+    for k, r in enumerate(t["rows"]):
+        src = f'<span class="mdt-src">{esc(r["bench_src"])}</span>' if r.get("bench_src") and r["bench_src"] != "—" else ""
+        rows.append([esc(r["kpi"]), f'{esc(r["bench"])}{src}', f'<b class="mdt-tx{" is-key" if k == key else ""}">{esc(r["texo"])}</b>', esc(r["why"])])
+    return f"""
+<section class="sec mdt" id="targets" data-step="생산" aria-labelledby="q-targets">
+  <div class="wrap">
+    <div class="mdt-head" data-rv>
+      <div>
+        {kicker("10", t['head'][2] if t.get('head') else '', LOTS)}
+        <h2 class="kt" id="q-targets">{kt(t['title'])}</h2>
+        <p class="mdt-lead">{esc(t['lead'])}</p>
+      </div>
+      <ul class="mdt-big">{stack}</ul>
+    </div>
+    <div data-rv>{tb(t.get('head', ['', '', '', '']), rows, hl_col=2, cls='mdt-tb')}
+    <p class="mdt-note">{esc(t['note'])}</p></div>
+  </div>
+</section>"""
+
+
+def sim(t):
+    S = t["sim"]
+    d = {i["k"]: i["v"] for i in S["inputs"]}
+    res = sim_calc(S["lines"], d["st"], d["sell"], d["disc"])
+    ins = "".join(
+        f'<div class="sim-r"><label class="sim-n" for="sim-{i["k"]}">{esc(i["name"])}</label>'
+        f'<output class="sim-v num" id="sim-v-{i["k"]}" for="sim-{i["k"]}">{i["v"]}%</output>'
+        f'<input class="sim-in" type="range" id="sim-{i["k"]}" data-k="{i["k"]}" min="{i["min"]}" max="{i["max"]}" step="1" value="{i["v"]}">'
+        f'<span class="sim-mm num" aria-hidden="true"><span>{i["min"]}</span><span>{i["max"]}</span></span></div>'
+        for i in S["inputs"]
+    )
+    outs = []
+    for o in S["outputs"]:
+        v, u = sim_fmt(o["k"], res[o["k"]])
+        outs.append(f'<div class="sim-o sim-o--{o["k"]}"><dt>{esc(o["name"])}</dt><dd><span class="num" id="sim-o-{o["k"]}">{v}</span><span class="sim-u">{esc(u)}</span></dd></div>')
+    data = esc(json.dumps([[l["pcs"], l["price"], l["cost"]] for l in S["lines"]]))
+    return f"""
+<section class="sec sim" id="sim" data-step="생산" data-sim="{data}" aria-labelledby="q-sim">
+  <div class="wrap sim-grid">
+    <div class="sim-l" data-rv>
+      {kicker("10.1", S['label'], LOTS)}
+      <h2 class="kt" id="q-sim">{kt(S['title'])}</h2>
+      <p class="web-tag num">{esc(UI.get('web_only', ''))} · {esc(S['web_only'])}</p>
+      <div class="sim-ins">{ins}</div>
+      <p class="sim-note">{esc(S['note'])}</p><p class="sim-src">{esc(S['source'])}</p>
+    </div>
+    <div class="sim-rr" data-rv><dl class="sim-outs" aria-live="polite">{''.join(outs)}</dl><p class="sim-note sim-gap">{esc(S.get('gap_note', ''))}</p></div>
+  </div>
+</section>"""
+
+
+# ---------------------------------------------------------------- 11 푸터 (37628 Halftone Wordmark Footer)
+def md_map(ms):
+    cells = []
+    for i, st in enumerate(ms["steps"], 1):
+        if st.get("lot"):
+            first = st["ch"][0]
+            chs = " · ".join(f"{x:02d}" for x in st["ch"])
+            cells.append(
+                f'<li class="mds-cell is-on"><a href="#ch-{first}" aria-label="{esc(st["name"])}, LOT {esc(st["lot"])}, 챕터 {chs}로 이동">'
+                f'<span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span>'
+                f'<span class="mds-lot num">LOT {esc(st["lot"])} → {chs}</span></a></li>')
+        else:
+            cells.append(f'<li class="mds-cell is-off"><span class="mds-n num">{i:02d}</span><span class="mds-name">{esc(st["name"])}</span><span class="mds-lot num">다음 단계</span></li>')
+    return f"""
+    <div class="mds">
+      <p class="ft-k num">{esc(ms['label'])}</p>
+      <ol class="mds-cells">{''.join(cells)}</ol>
+      <p class="mds-note">{esc(ms['note'])}</p>
+    </div>"""
+
+
+def footer(e, m):
+    asg = "".join(f'<li><span class="num">LOT {esc(a["lot"])}</span> {esc(a["name"])}</li>' for a in e["assignments"])
+    src = "".join(f"<li>{esc(s)}</li>" for s in e["sources"])
+    wm = esc(C["intro"]["wordmark"])
+    return f"""
+<footer class="ft" id="ending">
+  <div class="wrap">
+    <div class="ft-top">
+      <div class="ft-brand">
+        <p class="ft-slogan">{esc(e['slogan'])}</p>
+        <p class="ft-en num">{esc(m['slogan_en'])}</p>
+      </div>
+      <div class="ft-col">
+        <p class="ft-k num">{esc(m['author'])}</p>
+        <p>{esc(m['school'])}</p><p>{esc(m['course'])}</p><p class="num">{esc(m['term'])}</p>
+      </div>
+      <div class="ft-col">
+        <ol class="ft-asg">{asg}</ol>
+        <p class="ft-note">{esc(e['lot_note'])}</p>
+      </div>
+      <div class="ft-col">
+        <p class="ft-k num">PDF</p>
+        <p><a class="ft-pdf" href="{esc(e['pdf'])}" download>{esc(e['pdf'])} {ARROW}</a></p>
+        <p class="ft-note">{esc(e['pdf_note'])}</p>
+      </div>
+    </div>
+{md_map(e['md_system'])}
+    <ol class="ft-src">{src}</ol>
+  </div>
+  <div class="ft-mark" aria-hidden="true"><p class="hw hw-f"><span class="hw-t">{wm}</span><canvas class="ht" data-word="{wm}" data-ink="ecru" data-crop="1"></canvas></p></div>
+</footer>"""
+
+
+def lightbox():
+    return f"""
+<dialog class="lb" id="lb" aria-labelledby="lb-cap">
+  <div class="lb-stage" id="lb-stage"><img id="lb-img" alt="{esc(BOARDS_LABEL)}" loading="lazy" decoding="async"></div>
+  <div class="lb-bar"><p class="lb-cap"><span id="lb-cap">{esc(BOARDS_LABEL)}</span> <span class="lb-n num" id="lb-n"></span></p>
+    <p class="lb-btns"><button class="lb-btn" type="button" id="lb-prev">{esc(UI.get('prev', ''))}</button><button class="lb-btn" type="button" id="lb-next">{esc(UI.get('next', ''))}</button><button class="lb-btn" type="button" id="lb-close">{esc(UI.get('close', ''))}</button></p></div>
+</dialog>"""
 
 
 def build():
     m = C["meta"]
     chs = C["chapters"]
-    coat_label = "데님 초어 코트"  # content.json ch9 figure.sub 앞부분
+    coat_label = "데님 초어 코트"
     real = [c for c in chs if not c.get("bridge")]
     assert coat_label in real[-1]["figure"]["sub"]
     br = next((c for c in chs if c.get("bridge")), None)
     acts = {a["before"]: a for a in C.get("acts", [])}
-    panels = [intro(C["intro"], m), glance(C["glance"])]
+    S = [hero(C["intro"], m), glance(C["glance"])]
     for c in real:
         n = c["n"]
         if n in acts:
-            panels.append(act(acts[n], c["step"]))
+            S.append(act(acts[n], c["step"]))
         if n == 9:
             if "laser" in acts:
-                panels.append(act(acts["laser"], c["step"]))
+                S.append(act(acts["laser"], c["step"]))
             if br and br.get("laser"):
-                panels.append(laser(br, c["step"], c["lot"]))  # v5: 브리지를 Ch9 바로 앞 레이저 비트로
-            panels.append(ch9_product(c))
-            panels.append(ch9_sheet(c))
+                S.append(laser(br, c["step"], c["lot"]))
+            S.append(ch9_product(c))
+            S.append(ch9_sheet(c))
             continue
-        panels.append(chapter(c, coat_label))
-        if c.get("price_range"):
-            panels.append(sub_beat(c))  # v4 08.2
-            if C.get("line_sheet"):
-                panels.append(line_sheet(C["line_sheet"], c["step"], c["lot"]))  # v7 08.3
-                if C.get("price_sheet"):
-                    panels.append(price_sheet(C["price_sheet"], C["line_sheet"], c["step"], c["lot"]))  # v7 08.4
+        if n in (1, 2):
+            S.append(ch_sticky(c))
+        elif n in (3, 4):
+            S.append(ch_collage(c))
+        elif n in (5, 6):
+            S.append(ch_lookbook(c))
+        elif n == 7:
+            S.append(ch_bento(c))
+        elif n == 8:
+            S.append(ch_price(c, coat_label))
+            S.append(sub_beat(c))
+            S.append(line_sheet(C["line_sheet"], c["step"], c["lot"]))
+            S.append(price_sheet(C["price_sheet"], C["line_sheet"], c["step"], c["lot"]))
     if C.get("md_targets"):
-        panels.append(targets(C["md_targets"]))
-        if C["md_targets"].get("sim"):
-            panels.append(sim(C["md_targets"]))
-    # v5.1 비트 길이(스크롤 배수): Ch4 · Ch5는 연결 전환을 화면 높이 60~80% 스크롤에 걸쳐 보이게, 09.2는 지시서를 위→아래로 읽게
-    LENS_ = {"ch-4": 1.4, "ch-5": 1.4, "ch-9-2": 3.0}
-    for k, v in LENS_.items():
-        for j, ph in enumerate(panels):
-            if f'id="{k}" data-beat' in ph:
-                panels[j] = ph.replace(f'id="{k}" data-beat', f'id="{k}" data-beat data-len="{v}"', 1)
-    beats = round(len(panels) + sum(v - 1 for v in LENS_.values()), 2)
-    marks = "".join(f'<span class="sv-x" data-x="{c["n"]}">{X_SVG}</span>' for c in real)
+        S.append(targets(C["md_targets"]))
+        S.append(sim(C["md_targets"]))
     desc = C["intro"]["line"]
     doc = f"""<!DOCTYPE html>
 <html lang="ko">
@@ -1223,7 +1368,7 @@ def build():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(m['title'])}</title>
 <meta name="description" content="{esc(desc)}">
-<meta name="theme-color" content="#1F2F4A">
+<meta name="theme-color" content="#FAF8F4">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{esc(m['title'])}">
 <meta property="og:description" content="{esc(desc)}">
@@ -1233,43 +1378,24 @@ def build():
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" href="assets/fonts/Syncopate-700-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/img/hero-bg-1600.webp" as="image" type="image/webp" imagesrcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" imagesizes="100vw">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="assets/css/style.css?v={asset_ver('assets/css/style.css')}">
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
-<a class="skip" href="#ch-1">본문으로</a>
-<div class="hud" id="hud" data-l="indigo" data-r="indigo" aria-hidden="true">
-  <p class="hud-lot num" id="hud-lot"></p>
-  <ol class="hud-proc num" id="hud-proc">{''.join(f'<li data-step="{esc(st)}"><a href="#{STEP_HREF.get(st, "ch-1")}" tabindex="-1">{esc(st)}</a></li>' for st in C['intro']['process'])}</ol>
-  <p class="hud-count num">{X_SVG}<span id="hud-n">00</span> / {len(real):02d}</p>
-</div>
-<button class="lens-btn num" id="lens-btn" type="button" aria-pressed="false" aria-controls="main" title="강의 렌즈 (L)">LENS</button>
-<p class="lens-hint num" id="lens-hint" aria-hidden="true">L · 강의 렌즈 · {esc(UI.get('web_only', ''))}</p>
-<div class="selvedge" id="selvedge" aria-hidden="true">
-  <span class="sv-rule"></span><span class="sv-rule"></span>
-  <span class="sv-prog" id="sv-prog"></span>
-  <span class="sv-marks">{marks}</span>
-</div>
+<a class="skip" href="#glance">본문으로</a>
+{nav()}
 <main id="main">
-<section class="roll" id="roll" style="--beats:{beats}">
-  <div class="stage" id="stage">
-    <div class="track" id="track">{''.join(panels)}
-    </div>
-    {LK45}
-  </div>
-</section>
-{finale(C['finale'])}
+{''.join(S)}
 </main>
-{ending(C['ending'], m)}
+{footer(C['ending'], m)}
 {lightbox()}
-<script src="assets/js/main.js" defer></script>
+<script src="assets/js/main.js?v={asset_ver('assets/js/main.js')}" defer></script>
 </body>
 </html>
 """
     (ROOT / "index.html").write_text(doc, encoding="utf-8")
-    print(f"index.html written, beats={beats}, {len(doc)/1024:.1f} KB")
+    print(f"index.html written, sections={len(S)}, {len(doc)/1024:.1f} KB")
 
 
 if __name__ == "__main__":
