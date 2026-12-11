@@ -22,7 +22,7 @@ var f = document.getElementById('f');
 f.width = W; f.height = H; f.style.width = W + 'px'; f.style.height = H + 'px';
 f.src = '../index.html?audit';
 f.onload = function () { setTimeout(go, 600); };
-var SKIP = '.overlap-ok, .ls-grp, .ls-stage, .ps-body, .ht, .ft-mark, .hero-word, .hero-win, .bars-list, .pmap-plot, .price, .ladder, .etym, .hem, .cmp, .sr, .fsep, .lb, .nav, .srail, .skip, .rgrid-cells';
+var SKIP = '.mesh, .hero-photo, .overlap-ok, .ls-grp, .ls-stage, .ps-body, .ht, .ft-mark, .hero-word, .hero-win, .bars-list, .pmap-plot, .price, .ladder, .etym, .hem, .cmp, .sr, .fsep, .lb, .nav, .srail, .skip, .rgrid-cells';
 function go() {
   var win = f.contentWindow, doc = f.contentDocument;
   // 모션 끔: 등장 전 투명 · 이동 상태를 지우고 정적 배치로

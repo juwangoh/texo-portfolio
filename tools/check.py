@@ -93,7 +93,7 @@ ok(all(s_ in spy for s_ in steps), f"7단계가 모두 섹션 data-step으로 �
 ok(HTML.count('class="srail"') == 1 and len(re.findall(r'<nav class="srail".*?</nav>', HTML, re.S)[0].split("<li>")) - 1 == 7, "왼쪽 단계 레일 7눈금 (21st 45464)")
 ok('id="nav"' in HTML and 'class="nav-mini"' in HTML and "is-compact" in JS, "상단 내비 압축 (21st 27428)")
 ok(HTML.count('class="ht"') == 3 and "data-crop" in HTML, "하프톤 워드마크 캔버스 3개(히어로 2 + 푸터 1, 21st 37628)")
-ok('id="hero-win"' in HTML and 'id="hero-slot"' in HTML, "히어로 창 확대 (21st 46649)")
+ok('id="mesh-gl"' in HTML and 'class="mesh-fb"' in HTML and HTML.count('data-ink="paper"') == 2, "v8.2 히어로 메시 그라디언트(21st 33527) + 하프톤 TEXO, 정적 대체 SVG")
 ok(HTML.count('class="bt bt-') == 4 and 'class="bento"' in HTML, "한눈에 벤토 4타일 (21st 25311)")
 ok(HTML.count('class="act"') == 3 and all((ROOT / a["img"]).exists() for a in CONTENT["acts"]), "막 표지 3장 (21st 19075)")
 ok(HTML.count('class="sec sx"') == 2 and HTML.count("data-sx") >= 6, "Ch1 · Ch2 sticky 스크롤 (21st 18041)")

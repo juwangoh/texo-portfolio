@@ -163,40 +163,44 @@ main > .sec:last-child { padding-bottom: var(--sp); }
 .srail.is-off { opacity: 0; pointer-events: none; }
 @media screen and (max-width: 1199px) { .srail { display: none; } }
 
-/* ============================================================ 1 히어로 (21st 46649 거대 타이틀 + 37628 하프톤) */
-.hero { position: relative; --slot: clamp(96px, 16vw, 280px); --hg: clamp(8px, 1.2vw, 20px); --hfs: min(calc((var(--W) - var(--slot) - 2 * var(--hg)) / 3.39), 62vh); }
-.hero-pin { position: relative; display: flex; flex-direction: column; justify-content: center; gap: clamp(20px, 3vh, 40px); padding: calc(var(--nav) + 48px) 0 56px; }
-.hero-by { display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: 13px; font-weight: 500; letter-spacing: .04em; color: var(--ind2); border-top: 1px solid var(--indigo); padding-top: 12px; }
-.hero-by span:first-child { color: var(--indigo); font-weight: 600; }
-.hero-word { position: relative; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; gap: var(--hg); }
+/* ============================================================ 1 히어로 (v8.2: 21st 33527 메시 그라디언트 + 46649 거대 타이틀 + 37628 하프톤)
+   배경만 예외적으로 그라디언트(사용자 요청). CSS 그라디언트는 쓰지 않고 WebGL 셰이더 · SVG 대체로만 */
+.hero { position: relative; --hg: .03em; --hfs: min(calc(var(--W) / 3.46), 58vh); color: var(--paper); }
+.hero-pin { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: clamp(24px, 4vh, 48px); min-height: 100vh; padding: calc(var(--nav) + 40px) 0 48px; background: var(--indigo); }
+.mesh { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.mesh-fb, .mesh-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mesh-gl { opacity: 0; transition: opacity .8s ease; }
+html.has-mesh .mesh-gl { opacity: 1; }
+.hero-by { display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: 13px; font-weight: 500; letter-spacing: .04em; color: var(--paper); border-top: 1px solid var(--paper); padding-top: 12px; }
+.hero-by span:first-child { font-weight: 700; }
+.hero-word { position: relative; z-index: 2; display: flex; align-items: flex-end; justify-content: center; gap: 0; }
 .hw { position: relative; margin: 0; font-family: var(--wm); font-weight: 700; font-size: var(--hfs); line-height: .67; letter-spacing: -.04em; white-space: nowrap; color: var(--indigo); }
+.hero .hw { color: var(--paper); }
+.hw-l { margin-right: var(--hg); }
 .hw-t { display: block; }
 .ht { display: none; }
 html.has-dots .hw-t { color: transparent; }
 html.has-dots .ht { display: block; position: absolute; left: -24px; top: -24px; width: calc(100% + 48px); height: calc(100% + 48px); pointer-events: none; }
-.hero-slot { flex: 0 0 var(--slot); width: var(--slot); height: calc(var(--hfs) * .67); overflow: hidden; background: var(--indigo); }
-.hero-slot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
-.hero-note { position: relative; z-index: 2; display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: var(--gap); align-items: start; padding-top: 14px; border-top: 1px solid var(--indigo); font-size: 15px; line-height: 1.45; }
+.hero-note { position: relative; z-index: 2; display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: var(--gap); align-items: start; padding-top: 14px; border-top: 1px solid var(--paper); font-size: 15px; line-height: 1.45; }
 .hero-line { font-weight: 600; max-width: 18em; }
-.hero-sub, .hero-season { font-size: 13px; font-weight: 500; letter-spacing: .12em; color: var(--ind2); }
-.hero-hint { font-size: 13px; font-weight: 600; letter-spacing: .14em; }
-.hero-win { display: none; }
-.hero-photo { margin: 0 auto; width: var(--W); }
-.hero-photo img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-
-/* 데스크톱 + 모션: 히어로 sticky, 창(코트)이 커지며 hero-bg가 전면으로 */
+.hero-sub, .hero-season { font-size: 13px; font-weight: 600; letter-spacing: .12em; color: var(--paper); }
+.hero-hint { font-size: 13px; font-weight: 700; letter-spacing: .14em; }
+/* 다음 장면: 전폭 사진 + WEAVE · CUT · MARK */
+.hero-photo { position: relative; margin: 0; overflow: hidden; }
+.hero-photo img { width: 100%; height: clamp(420px, 92vh, 1000px); object-fit: cover; }
+.hero-scrim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-cap { position: absolute; left: var(--edge); right: var(--edge); bottom: clamp(28px, 6vh, 64px); color: var(--paper); }
+.hero-cap-t { font-size: clamp(40px, 6.2vw, 104px); font-weight: 600; letter-spacing: .01em; line-height: 1; }
+/* 내비: 데스크톱은 히어로 위(absolute)라 밝은 글자 */
 @media screen and (min-width: 769px) {
-  html.motion .hero { height: 250vh; }
-  html.motion .hero-pin { position: sticky; top: 0; height: 100vh; overflow: hidden; padding-bottom: 40px; }
-  html.motion .hero-photo { display: none; }
-  html.motion .hero-win { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; overflow: hidden; transform-origin: 0 0; opacity: 0; will-change: transform; }
-  html.motion .hero-win.is-ready { opacity: 1; }
-  .hero-win-in { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
-  .hero-img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
-  .hero-scrim { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-  .hero-cap { position: absolute; left: var(--edge); right: var(--edge); bottom: 48px; opacity: 0; color: var(--paper); }
-  .hero-cap-t { font-family: var(--sans); font-size: clamp(40px, 5.2vw, 88px); font-weight: 600; letter-spacing: .02em; line-height: 1; }
-  html.motion .hero-word .hw, html.motion .hero-slot, html.motion .hero-note, html.motion .hero-top { will-change: transform, opacity; }
+  .nav:not(.is-floating) .nav-logo, .nav:not(.is-floating) .nav-steps a, .nav:not(.is-floating) .nav-steps a .num { color: var(--paper); }
+  .nav:not(.is-floating) .nav-steps a::after { background: var(--paper); }
+  .nav:not(.is-floating) .nav-pdf { color: var(--paper); border-color: var(--paper); }
+  .nav:not(.is-floating) .nav-pdf:hover { background: var(--paper); color: var(--indigo); }
+  /* 모션: 히어로 고정 동안 워드마크가 위로 빠지며 흐려짐 */
+  html.motion .hero { height: 170vh; }
+  html.motion .hero-pin { position: sticky; top: 0; height: 100vh; }
+  html.motion .hero-word, html.motion .hero-note, html.motion .hero-top { will-change: transform, opacity; }
 }
 
 /* ============================================================ 2 브랜드 개요 (21st 25311 Stats Bento) */
@@ -773,16 +777,14 @@ html.motion .act-bg { will-change: transform; }
   .nav-mini { display: none; }
   .nav.is-compact .nav-full { opacity: 1; transform: none; pointer-events: auto; }
 
-  .hero { --slot: calc(var(--W) - 1.56 * var(--hfs) - var(--hg)); --hfs: calc(var(--W) / 1.95); --hg: 10px; }
-  .hero-pin { padding: calc(var(--nav) + 28px) 0 32px; gap: 20px; }
-  .hero-word { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 14px; column-gap: var(--hg); align-items: end; }
-  .hw-l { grid-column: 1; grid-row: 1; }
-  .hero-slot { grid-column: 2; grid-row: 1; width: 100%; flex: none; }
-  .hw-r { grid-column: 1 / -1; grid-row: 2; }
+  .hero { --hfs: calc(var(--W) / 1.86); }
+  .hero-pin { min-height: 100svh; padding: calc(var(--nav) + 28px) 0 32px; gap: 28px; }
+  .hero-word { flex-direction: column; align-items: flex-start; row-gap: 18px; }
+  .hw-l { margin-right: 0; }
   .hero-note { grid-template-columns: 1fr 1fr; row-gap: 10px; }
   .hero-line { grid-column: 1 / -1; }
-  .hero-photo { width: 100%; }
-  .hero-photo img { aspect-ratio: 4 / 3; }
+  .hero-photo img { height: 72svh; }
+  .hero-cap-t { font-size: 30px; }
 
   .gl-facts thead { display: none; }
   .gl-facts, .gl-facts tbody, .gl-facts tr { display: block; }
@@ -886,11 +888,14 @@ html.motion .act-bg { will-change: transform; }
   .wrap { width: 100%; }
   .sec, .act { padding-top: 0; break-before: page; page-break-before: always; }
   [data-rv], .sx-it, .lk-m { opacity: 1 !important; transform: none !important; }
-  .hero { height: auto; }
-  .hero-pin { padding: 6mm 0 0; gap: 8mm; }
-  .hero { --hfs: 52mm; --slot: 46mm; }
-  .hero-photo { width: 100%; margin-top: 6mm; }
-  .hero-photo img { aspect-ratio: 3 / 1; }
+  .hero { height: auto; --hfs: 64mm; }
+  .hero-pin { min-height: 0; height: 120mm; padding: 8mm 8mm; gap: 8mm; }
+  .hero .wrap { width: 100%; }
+  .mesh-gl { display: none; }
+  .hero-photo { margin-top: 6mm; }
+  .hero-photo img { height: 52mm; }
+  .hero-cap { bottom: 4mm; left: 6mm; }
+  .hero-cap-t { font-size: 28px; }
   .mdt-head { margin-bottom: 6mm; }
   .mdt-big li { padding: 2px 0; }
   .mdt-bn { font-size: 30px; }

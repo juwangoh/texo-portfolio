@@ -120,51 +120,92 @@
   // 각 열의 첫 항목은 처음부터 진하게(위쪽 빈칸 방지)
   all('.sx-r').forEach(function (r) { var f = r.querySelector('.sx-it'); if (f) f.classList.add('is-act', 'was-act'); });
 
-  /* ---------------------------------------------------------- 1 히어로: TE [창] XO → 창이 화면 전체로 (sticky, 스크롤 진행도) */
-  var hero = $('top'), win = $('hero-win'), winIn = $('hero-win-in'), slot = $('hero-slot');
-  var hwL = hero && hero.querySelector('.hw-l'), hwR = hero && hero.querySelector('.hw-r');
+  /* ---------------------------------------------------------- 1 히어로 v8.2: 고정된 동안 워드마크가 위로 빠지며 흐려짐 → 다음 장면(사진 + WEAVE · CUT · MARK) */
+  var hero = $('top');
+  var hWord = hero && hero.querySelector('.hero-word');
   var heroNote = hero && hero.querySelector('.hero-note'), heroTop = hero && hero.querySelector('.hero-top');
-  var scrim = hero && hero.querySelector('.hero-scrim'), cap = hero && hero.querySelector('.hero-cap');
-  var H0 = null;
-  function heroMeasure() {
-    if (!hero || !slot) return;
-    var pin = hero.querySelector('.hero-pin');
-    var pr = pin.getBoundingClientRect(), sr = slot.getBoundingClientRect();
-    H0 = { x: sr.left - pr.left, y: sr.top - pr.top, w: sr.width, h: sr.height, W: pr.width, H: pr.height, run: hero.offsetHeight - pr.height };
-  }
+  var heroPin = hero && hero.querySelector('.hero-pin');
   function heroReset() {
-    if (!hero) return;
-    [win, winIn, hwL, hwR, heroNote, heroTop, scrim, cap, slot].forEach(function (el) { if (el) { el.style.transform = ''; el.style.opacity = ''; } });
-    if (win) win.classList.remove('is-ready');
+    [hWord, heroNote, heroTop].forEach(function (el) { if (el) { el.style.transform = ''; el.style.opacity = ''; } });
   }
   var heroP = -1;
   function heroUpdate() {
-    if (!motion || !hero || !win) return;
-    if (!H0 || !H0.w) heroMeasure();
-    if (!H0 || !H0.w) return;
-    var top = hero.getBoundingClientRect().top;
-    var p = clamp(-top / Math.max(1, H0.run), 0, 1);
+    if (!motion || !hero || !heroPin) return;
+    var run = hero.offsetHeight - heroPin.offsetHeight;
+    var p = clamp(-hero.getBoundingClientRect().top / Math.max(1, run), 0, 1);
     if (Math.abs(p - heroP) < 0.0005) return;
     heroP = p;
-    var t = smoother(clamp(p / 0.72, 0, 1));
-    var x = lerp(H0.x, 0, t), y = lerp(H0.y, 0, t), w = lerp(H0.w, H0.W, t), h = lerp(H0.h, H0.H, t);
-    var sx = w / H0.W, sy = h / H0.H;
-    win.classList.add('is-ready');
-    win.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + sx.toFixed(5) + ',' + sy.toFixed(5) + ')';
-    winIn.style.transform = 'scale(' + (1 / sx).toFixed(5) + ',' + (1 / sy).toFixed(5) + ') translate3d(' + (-x).toFixed(2) + 'px,' + (-y).toFixed(2) + 'px,0)';
-    win.style.opacity = t > 0.002 ? '1' : '0';
-    slot.style.opacity = t > 0.002 ? '0' : '';
-    // 글자는 창이 커지는 만큼 바깥으로 밀려남
-    var push = H0.W * 0.5 * t;
-    if (hwL) hwL.style.transform = 'translate3d(' + (-push).toFixed(1) + 'px,0,0)';
-    if (hwR) hwR.style.transform = 'translate3d(' + push.toFixed(1) + 'px,0,0)';
-    var fade = String(clamp(1 - t * 2.2, 0, 1).toFixed(3));
-    if (heroNote) { heroNote.style.opacity = fade; heroNote.style.transform = 'translate3d(0,' + (t * 40).toFixed(1) + 'px,0)'; }
-    if (heroTop) heroTop.style.opacity = fade;
-    var c = clamp((p - 0.62) / 0.3, 0, 1);
-    if (scrim) scrim.style.opacity = c.toFixed(3);
-    if (cap) { cap.style.opacity = c.toFixed(3); cap.style.transform = 'translate3d(0,' + ((1 - easeOut(c)) * 30).toFixed(1) + 'px,0)'; }
+    var t = smoother(p), vh = window.innerHeight;
+    if (hWord) { hWord.style.transform = 'translate3d(0,' + (-t * vh * 0.32).toFixed(1) + 'px,0)'; hWord.style.opacity = clamp(1 - t * 1.25, 0, 1).toFixed(3); }
+    var f = clamp(1 - t * 2, 0, 1).toFixed(3);
+    if (heroNote) { heroNote.style.opacity = f; heroNote.style.transform = 'translate3d(0,' + (-t * vh * 0.12).toFixed(1) + 'px,0)'; }
+    if (heroTop) { heroTop.style.opacity = clamp(1 - t * 4, 0, 1).toFixed(3); heroTop.style.transform = 'translate3d(0,' + (-t * vh * 0.6).toFixed(1) + 'px,0)'; }   // 위 선·메타가 올라가는 글자와 겹치지 않게 먼저 빠짐
+    if (MESH) MESH.dim(t);
   }
+
+  /* ---------------------------------------------------------- 메시 그라디언트 (21st 33527 Mesh Gradient 구조를 바닐라 WebGL로)
+     색 4개(인디고 · 블루 · 에크루 · 짙은 인디고)를 천천히 도는 중심점에 두고 거리 가중으로 섞는다. 좌표는 사인 왜곡 + 소용돌이(swirl).
+     흰 글자 대비 AA를 위해 밝기 상한(0.17)을 둔다. 화면 밖이면 rAF 정지, 감속 · 인쇄 · WebGL 없음이면 SVG 정지 그림(mesh-fb) */
+  var MESH = (function () {
+    var cv = $('mesh-gl');
+    if (!cv || isPrint) return null;
+    var gl = cv.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+    if (!gl) return null;
+    var VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+    var FS = [
+      'precision mediump float;',
+      'uniform vec2 R;uniform float T;uniform float D;',
+      'const vec3 C0=vec3(.122,.184,.290);',   // #1F2F4A
+      'const vec3 C1=vec3(.239,.353,.996);',   // #3D5AFE
+      'const vec3 C2=vec3(.929,.894,.827);',   // #EDE4D3
+      'const vec3 C3=vec3(.180,.290,.478);',   // #2E4A7A
+      'vec2 pt(float k,float t){return vec2(.5+.38*sin(t*(.21+.05*k)+k*1.9),.5+.34*cos(t*(.17+.04*k)+k*2.7));}',
+      'void main(){',
+      ' vec2 uv=gl_FragCoord.xy/R;float a=R.x/R.y;uv.y=1.-uv.y;',
+      ' float t=T;',
+      ' vec2 q=uv;',
+      ' for(int i=1;i<5;i++){float fi=float(i);q.x+=.06/fi*sin(fi*2.3*q.y+t*.4+fi);q.y+=.06/fi*cos(fi*2.1*q.x+t*.33);}',   // 왜곡
+      ' vec2 c=q-.5;float r=length(c);float ang=.9*(1.-smoothstep(0.,.7,r))*sin(t*.12);',            // 소용돌이
+      ' c=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*c;q=c+.5;q.x*=a;',
+      ' vec3 col=vec3(0.);float ws=0.;',
+      ' vec2 p0=pt(0.,t);p0.x*=a;vec2 p1=pt(1.,t);p1.x*=a;vec2 p2=pt(2.,t);p2.x*=a;vec2 p3=pt(3.,t);p3.x*=a;',
+      ' float w0=1./pow(distance(q,p0)+.05,3.);float w1=1./pow(distance(q,p1)+.05,3.)*1.6;',
+      ' float w2=1./pow(distance(q,p2)+.05,3.)*.9;float w3=1./pow(distance(q,p3)+.05,3.)*.8;',
+      ' col=(C0*w0+C1*w1+C2*w2+C3*w3)/(w0+w1+w2+w3);',
+      ' float L=dot(pow(col,vec3(2.2)),vec3(.2126,.7152,.0722));col*=pow(min(1.,.17/max(L,.0001)),1./2.2);',   // 흰 글자 AA: 상대 휘도 상한 .17(대비 4.8:1 이상)
+      ' col=mix(col,C0,D*.55);',
+      ' col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;',   // 디더링(띠 방지)
+      ' gl_FragColor=vec4(col,1.);}'
+    ].join('\n');
+    function sh(type, src) { var o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return gl.getShaderParameter(o, gl.COMPILE_STATUS) ? o : null; }
+    var vs = sh(gl.VERTEX_SHADER, VS), fs = sh(gl.FRAGMENT_SHADER, FS);
+    if (!vs || !fs) return null;
+    var pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+    gl.useProgram(pr);
+    var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    var uR = gl.getUniformLocation(pr, 'R'), uT = gl.getUniformLocation(pr, 'T'), uD = gl.getUniformLocation(pr, 'D');
+    var raf = 0, vis = true, t0 = performance.now(), dimV = 0, SEED = 7.0, SCALE = 0.5;   // 반 해상도로 그려 늘림(부드러운 면이라 티 안 남, GPU 부담 1/4)
+    function size() {
+      var w = Math.max(2, Math.round(cv.clientWidth * SCALE)), h = Math.max(2, Math.round(cv.clientHeight * SCALE));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); }
+    }
+    function draw(now) {
+      size();
+      var tt = mqReduce.matches ? SEED : SEED + (now - t0) / 1000 * 0.35;   // 아주 천천히
+      gl.uniform2f(uR, cv.width, cv.height); gl.uniform1f(uT, tt); gl.uniform1f(uD, dimV);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    function loop(now) { raf = 0; if (!vis) return; draw(now); if (!mqReduce.matches) raf = requestAnimationFrame(loop); }
+    function wake() { if (!raf && vis) raf = requestAnimationFrame(loop); }
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { vis = es[0].isIntersecting; if (vis) wake(); }).observe(cv);
+    window.addEventListener('resize', wake, { passive: true });
+    if (mqReduce.addEventListener) mqReduce.addEventListener('change', wake);
+    draw(t0); root.classList.add('has-mesh'); wake();
+    return { dim: function (d) { dimV = d; if (mqReduce.matches) wake(); } };
+  })();
 
   /* ---------------------------------------------------------- 막 표지: 사진이 1.12 → 1 로 내려앉음 */
   var acts = all('.act-bg');
@@ -189,13 +230,14 @@
   }
   function onScroll() { if (!ticking) { ticking = true; window.requestAnimationFrame(update); } }
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', function () { H0 = null; heroP = -1; if (!motion) acts.forEach(function (i) { i.style.transform = ''; }); onScroll(); }, { passive: true });
+  window.addEventListener('resize', function () { heroP = -1; if (!motion) acts.forEach(function (i) { i.style.transform = ''; }); onScroll(); }, { passive: true });
 
   /* ---------------------------------------------------------- 하프톤 워드마크 (21st 37628 구조를 바닐라로)
      글자가 덮은 비율로 망점 크기(√coverage · gap · 0.56). 커서가 점을 밀고(스프링), 밀린 거리만큼 색이 바뀜. 클릭은 충격파.
      터치 · 감속 · 인쇄면 정지 망점. 화면 밖이면 그리지 않음 */
   var INKS = {
-    indigo: { base: [31, 47, 74], warm: [61, 90, 254] },     // 인디고 → 블루 (히어로, RAW WHITE 위)
+    indigo: { base: [31, 47, 74], warm: [61, 90, 254] },     // 인디고 → 블루 (RAW WHITE 위)
+    paper: { base: [250, 248, 244], warm: [237, 228, 211], hot: true },   // v8.2 히어로: RAW WHITE → 에크루(메시 위)
     ecru: { base: [95, 127, 168], warm: [237, 228, 211] }    // --ind3 → 에크루 (푸터, 인디고 위)
   };
   function Halftone(cv) {
@@ -629,8 +671,8 @@
   if (mqWide.addEventListener) { mqWide.addEventListener('change', setMode); mqReduce.addEventListener('change', setMode); }
   else if (mqWide.addListener) { mqWide.addListener(setMode); mqReduce.addListener(setMode); }
   setMode();
-  window.addEventListener('load', function () { H0 = null; heroP = -1; onScroll(); });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { H0 = null; heroP = -1; onScroll(); });
+  window.addEventListener('load', function () { heroP = -1; onScroll(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { heroP = -1; onScroll(); });
   // 캡처 도구용: ?at=<id> 이면 그 섹션 위로 바로 이동
   var at = (location.search.match(/[?&]at=([\w-]+)/) || [])[1];
   if (at && $(at)) {

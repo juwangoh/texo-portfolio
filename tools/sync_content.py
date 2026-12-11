@@ -803,28 +803,28 @@ def nav():
 
 # ---------------------------------------------------------------- 1 히어로 (46649 KNOCKOUT 거대 타이틀 + 37628 하프톤 워드마크)
 def hero(i, m):
+    """v8.2 히어로: 메시 그라디언트(21st 33527) 배경 + 하프톤 TEXO 한 줄(모바일 TE / XO 두 줄).
+    스크롤하면 워드마크가 위로 빠지며 흐려지고, 다음 장면은 전폭 사진 + WEAVE · CUT · MARK"""
     word = i["wordmark"]
     half = len(word) // 2
     l, r = word[:half], word[half:]
-    fr = C["finale"]["front"]
-    fw, fh = img_size(fr["src"])
     bg = i["bg"]
+    # 정적 메시(WebGL 없음 · 감속 · 인쇄): SVG 방사형 그라디언트 덩어리. CSS 그라디언트 대신(히어로 예외도 SVG로 한정)
+    blobs = [("#3D5AFE", 18, 30, 62), ("#2E4A7A", 78, 22, 58), ("#EDE4D3", 86, 88, 34), ("#3D5AFE", 52, 96, 44), ("#1F2F4A", 40, 60, 50)]
+    defs = "".join(f'<radialGradient id="mb{k}"><stop offset="0" stop-color="{c}" stop-opacity="{.85 if c != "#EDE4D3" else .5}"/><stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient>' for k, (c, x, y, rr) in enumerate(blobs))
+    circ = "".join(f'<circle cx="{x}" cy="{y}" r="{rr}" fill="url(#mb{k})"/>' for k, (c, x, y, rr) in enumerate(blobs))
+    mesh_svg = f'<svg class="mesh-fb" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs>{defs}</defs><rect width="100" height="100" fill="#1F2F4A"/>{circ}</svg>'
     return f"""
 <header class="hero" id="top">
   <div class="hero-pin">
-    <div class="hero-win" id="hero-win" aria-hidden="true"><div class="hero-win-in" id="hero-win-in">
-      <img class="hero-img" src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" sizes="100vw" alt="" aria-hidden="true" width="1600" height="1076" fetchpriority="high" decoding="async">
-      <svg class="hero-scrim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs><linearGradient id="hs-b" x1="0" x2="0" y1="0" y2="1"><stop offset=".45" stop-color="#1F2F4A" stop-opacity="0"/><stop offset="1" stop-color="#1F2F4A" stop-opacity=".82"/></linearGradient></defs><rect width="100" height="100" fill="url(#hs-b)"/></svg>
-      <p class="hero-cap"><span class="hero-cap-t num">{esc(i['sub'])}</span></p>
-    </div></div>
+    <div class="mesh" aria-hidden="true">{mesh_svg}<canvas class="mesh-gl" id="mesh-gl"></canvas></div>
     <div class="wrap hero-top">
       <p class="hero-by"><span>{esc(m['author'])}</span><span>{esc(m['course'])}</span><span class="num">{esc(m['term'])}</span></p>
     </div>
     <h1 class="sr">{esc(m['title'])}</h1>
     <div class="wrap hero-word" role="img" aria-label="{esc(word)}">
-      <p class="hw hw-l" aria-hidden="true"><span class="hw-t">{esc(l)}</span><canvas class="ht" data-word="{esc(l)}" data-ink="indigo"></canvas></p>
-      <div class="hero-slot" id="hero-slot"><img src="{esc(fr['src'])}" alt="{esc(fr['alt'])}" width="{fw}" height="{fh}" fetchpriority="high" decoding="async"></div>
-      <p class="hw hw-r" aria-hidden="true"><span class="hw-t">{esc(r)}</span><canvas class="ht" data-word="{esc(r)}" data-ink="indigo"></canvas></p>
+      <p class="hw hw-l" aria-hidden="true"><span class="hw-t">{esc(l)}</span><canvas class="ht" data-word="{esc(l)}" data-ink="paper"></canvas></p>
+      <p class="hw hw-r" aria-hidden="true"><span class="hw-t">{esc(r)}</span><canvas class="ht" data-word="{esc(r)}" data-ink="paper"></canvas></p>
     </div>
     <div class="wrap hero-note">
       <p class="hero-line">{esc(i['line'])}</p>
@@ -833,7 +833,7 @@ def hero(i, m):
       <p class="hero-hint num">{esc(i['hint'])}</p>
     </div>
   </div>
-  <figure class="hero-photo"><img src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" sizes="100vw" alt="{esc(bg['alt'])}" width="1600" height="1076" loading="lazy" decoding="async"></figure>
+  <figure class="hero-photo"><img src="assets/img/hero-bg-1600.webp" srcset="assets/img/hero-bg-1000.webp 1000w, assets/img/hero-bg-1600.webp 1600w" sizes="100vw" alt="{esc(bg['alt'])}" width="1600" height="1076" loading="lazy" decoding="async"><svg class="hero-scrim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs><linearGradient id="hs-b" x1="0" x2="0" y1="0" y2="1"><stop offset=".45" stop-color="#1F2F4A" stop-opacity="0"/><stop offset="1" stop-color="#1F2F4A" stop-opacity=".82"/></linearGradient></defs><rect width="100" height="100" fill="url(#hs-b)"/></svg><figcaption class="hero-cap"><span class="hero-cap-t num">{esc(i['sub'])}</span></figcaption></figure>
 </header>"""
 
 
