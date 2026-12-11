@@ -114,7 +114,7 @@ main > .sec:last-child { padding-bottom: var(--sp); }
 .rail-b:hover { border-color: var(--indigo); }
 
 /* ============================================================ 0 내비 (21st 27428: 투명 전폭 → 가운데 작은 띠) */
-.nav { position: fixed; z-index: 60; left: 0; right: 0; top: 0; height: var(--nav); pointer-events: none; }
+.nav { position: absolute; z-index: 60; left: 0; right: 0; top: 0; height: var(--nav); pointer-events: none; }
 .nav-full {
   pointer-events: auto; position: absolute; inset: 0; display: flex; align-items: center; gap: 32px;
   padding: 0 var(--edge); background: transparent; transition: background-color .3s ease, transform .45s var(--ease), opacity .3s ease;
@@ -144,8 +144,8 @@ main > .sec:last-child { padding-bottom: var(--sp); }
 .nav-cur .num { color: var(--ind4); margin-right: 2px; }
 .nav-bar { position: relative; height: 1px; background: var(--ind3); }
 .nav-bar i { position: absolute; inset: -1px 0; background: var(--ecru); transform: scaleX(0); transform-origin: 0 50%; }
-.nav.is-compact .nav-full { opacity: 0; transform: translate3d(0, -100%, 0); pointer-events: none; }
-.nav.is-compact .nav-mini { opacity: 1; transform: none; pointer-events: auto; }
+/* v8.1: 스크롤 때 뜨던 압축 띠(nav-mini) 삭제, 데스크톱 내비는 페이지 맨 위에만 */
+.nav-mini { display: none !important; }
 
 /* 왼쪽 단계 레일 (21st 45464): 7눈금, 현재 위치는 선 길이 */
 /* 왼쪽 단계 레일 (21st 45464): 7눈금 + 번호. 현재 단계는 긴 인디고 선 + 굵은 번호, 이름은 hover · focus */
@@ -756,6 +756,7 @@ html.motion .act-bg { will-change: transform; }
   :root { --sp: 96px; --nav: 56px; --col: 32px; --kt: clamp(28px, 8.2vw, 40px); --big: clamp(56px, 17vw, 88px); }
   body { font-size: 17px; }
   .srail { display: none; }
+  .nav { position: fixed; }
   .nav-full { gap: 12px; background: var(--paper); }
   .nav-full::after { transform: scaleX(1); }
   .nav-logo { font-size: 16px; }

@@ -24,8 +24,6 @@
     all('img[src]').forEach(function (img) {
       img.loading = 'eager';
       img.removeAttribute('srcset');
-      var src0 = img.getAttribute('src');
-      if (/boards\/(?!w13_worksheet_full)[^\/]+[^t]\.webp$/.test(src0) && !/-t\.webp$/.test(src0)) return;   // 원본 장표는 인쇄용 jpg가 없어 webp 그대로
       img.src = img.getAttribute('src').replace('assets/img/', 'assets/img/print/').replace('hero-bg-1600', 'hero-bg-1000').replace(/\.webp$/, '.jpg');
     });
   }

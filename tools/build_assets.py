@@ -321,6 +321,19 @@ def build_refs(sync=True):
         subprocess.run([_sys.executable, str(ROOT / "tools" / "sync_content.py")], check=True)
 
 
+def build_print_boards():
+    """v8.1 PDF 용량: 원본 장표 2000px webp는 크롬 인쇄에서 무손실(Flate)로 들어가 장당 ~1MB. 인쇄용 JPEG(긴 변 1600, q76)를 따로 만든다."""
+    pb = OUT / "print" / "boards"
+    pb.mkdir(parents=True, exist_ok=True)
+    for f in sorted((OUT / "boards").glob("*.webp")):
+        if f.stem.endswith("-t"):
+            continue
+        im = Image.open(f).convert("RGB")
+        im.thumbnail((1600, 1600))
+        im.save(pb / f"{f.stem}.jpg", "JPEG", quality=76, optimize=True, progressive=True)
+        print(f"print/boards/{f.stem:20s} {im.size[0]}x{im.size[1]} {(pb / (f.stem + '.jpg')).stat().st_size/1024:.0f} KB")
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["ws"]:
@@ -331,7 +344,10 @@ if __name__ == "__main__":
         im.save(OUT / "print" / "act-4.jpg", "JPEG", quality=80, optimize=True)
     elif sys.argv[1:] == ["refs"]:
         build_refs()
+    elif sys.argv[1:] == ["print-boards"]:
+        build_print_boards()
     else:
         main()
         build_ws2x()
         build_refs()
+        build_print_boards()
