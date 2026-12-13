@@ -216,7 +216,7 @@ for u in v.urls:
         fails.append(f"FAIL  링크 대상 없음: {u}")
 
 # 7. 디자인 규칙
-ok(not re.search(r"gradient\(", CSS), "그라디언트 0개")
+ok(len(re.findall(r"gradient\(", CSS)) == 1 and "섹션 경계: 톤 밴드" in CSS, "그라디언트는 섹션 경계 톤 밴드 1개만 (v8.3 예외)")
 ok(not re.search(r"box-shadow|text-shadow|drop-shadow", CSS), "그림자 0개")
 hexes = {h.upper() for h in re.findall(r"#[0-9A-Fa-f]{6}\b", CSS)}
 ok(hexes <= PALETTE, f"CSS 색은 BI 팔레트만 (밖: {sorted(hexes - PALETTE)})")

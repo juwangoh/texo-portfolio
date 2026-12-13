@@ -941,3 +941,22 @@ html.motion .act-bg { will-change: transform; }
   .tb tr, .sel-rows li, .bi li, .bt, .bn-t { break-inside: avoid; }
 }
 .cp-txt .fig-sub { margin-top: 26px; }
+
+/* ── 섹션 경계: 톤 밴드 (v8.3) ─────────────────────────────
+   챕터 단위로 RAW WHITE / ECRU TINT를 번갈아 깔고, 위아래 120px을 그라디언트로 녹여 경계를 준다.
+   톤 섹션 안의 .tile은 RAW WHITE로 뒤집어 타일이 묻히지 않게 한다. */
+:is(#ch-1, #ch-3, #ch-5, #ch-7, #ch-8-2, #ch-8-4, #laser, #ch-9-2, #sim) {
+  --band: #F2EEE7; --fade: 120px;
+  padding-bottom: calc(var(--sp) * .7);
+  background: linear-gradient(to bottom, var(--paper) 0, var(--band) var(--fade), var(--band) calc(100% - var(--fade)), var(--paper) 100%);
+  --tile: var(--paper);
+}
+@media screen and (max-width: 768px) { :is(#ch-1, #ch-3, #ch-5, #ch-7, #ch-8-2, #ch-8-4, #laser, #ch-9-2, #sim) { --fade: 64px; } }
+@media print { :is(#ch-1, #ch-3, #ch-5, #ch-7, #ch-8-2, #ch-8-4, #laser, #ch-9-2, #sim) { background: none; padding-bottom: 0; --tile: #F2EEE7; } }
+
+/* ── 섹션 경계: 챕터 머리 선 (v8.3) ─────────────────────
+   챕터(data-chapter)는 본문 폭 2px 인디고 선, 하위 섹션은 1px 옅은 선. 선 40px 아래 .kk 메타 줄이 라벨 역할 */
+.sec[data-step]::before { content: ""; position: absolute; left: var(--edge); right: var(--edge); top: calc(var(--sp) - 40px); height: 1px; background: var(--ind3); }
+.sec[data-chapter]::before { height: 2px; background: var(--indigo); }
+@media screen and (max-width: 768px) { .sec[data-step]::before { top: calc(var(--sp) - 28px); } }
+@media print { .sec[data-step]::before { display: none; } }
